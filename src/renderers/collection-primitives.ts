@@ -1,0 +1,247 @@
+/**
+ * Collection-screen primitives (i2mint/zodal-ui-shadcn#43): the frame around a generated table
+ * or list that every phone app otherwise hand-writes: {@link IconButton}, {@link OperationBar},
+ * {@link SelectionBar} and {@link Sheet}.
+ *
+ * Presentational, no `@zodal/core` runtime import. They ship no colours of their own: only
+ * theme-token utility classes (`bg-background`, `text-muted-foreground`, `border`, ...), so a
+ * shadcn / tweakcn theme applies with no mapping (the token contract of i2mint/zodal#165).
+ * Every press goes through `usePress`, so each control shows its own pending state.
+ */
+
+import React from 'react';
+import { createPortal } from 'react-dom';
+import { usePress, PressIndicator, PRESS_CLASS } from '../press.js';
+import { useTap, ConfirmButton } from './confirm-button.js';
+
+const h = React.createElement;
+
+/** How far (CSS px) a downward drag on a bottom sheet must travel to close it. */
+export const SWIPE_CLOSE_PX = 60;
+/** Default number of operations an {@link OperationBar} keeps on the bar before the "more" menu. */
+export const BAR_MAX = 3;
+/** The viewport width (CSS px) under which an `auto` {@link Sheet} is a bottom sheet. */
+export const NARROW_MAX_PX = 640;
+
+export interface IconButtonProps {
+  /**
+   * The control's name. Required: it is the `aria-label`, the tooltip text on pointer devices
+   * (hover and focus, Escape dismisses it) and the visible text when `showLabel` is set.
+   * Leaving it out is a type error, so an icon-only control cannot be created without a name.
+   */
+  label: string;
+  /** The icon to draw (any React node; the host's icon set is its own choice). */
+  icon: React.ReactNode;
+  /** Run on press; return its promise and the button shows pending until it settles. */
+  onPress: () => unknown;
+  /** Show the label next to the icon (a labelled button) instead of the icon alone. */
+  showLabel?: boolean;
+  variant?: 'default' | 'destructive';
+  disabled?: boolean;
+  /** Keyboard shortcut, appended to the tooltip. */
+  shortcut?: string;
+  /** Extra classes. */
+  className?: string;
+  /** `data-role` attribute (hook for hosts and tests). */
+  role?: string;
+}
+
+/** A button drawn as an icon, always named, with a tooltip and the shared press feedback. */
+export function IconButton({ label, icon, onPress, showLabel = false, variant = 'default', disabled, shortcut, className = '', role = 'icon-button' }: IconButtonProps) {
+  const { props, state } = usePress(onPress);
+  const [tip, setTip] = React.useState(false);
+  const tap = useTap();
+  const tipId = React.useId();
+  const tipText = shortcut ? `${label} (${shortcut})` : label;
+  const tone = variant === 'destructive' ? 'text-destructive hover:bg-destructive/10' : 'hover:bg-accent';
+  return h('span', { className: 'relative inline-flex', onMouseEnter: () => setTip(true), onMouseLeave: () => setTip(false) },
+    h('button', {
+      ...props, type: 'button', 'aria-label': label, 'aria-describedby': tip && !showLabel ? tipId : undefined,
+      'aria-disabled': disabled || undefined, 'data-role': role, 'data-variant': variant, style: tap,
+      className: `${PRESS_CLASS} inline-flex min-h-9 min-w-9 items-center justify-center gap-1 rounded-md px-2 text-sm ${tone} ${disabled ? 'opacity-50' : ''} ${className}`,
+      onClick: (e: React.MouseEvent) => (disabled ? e.preventDefault() : (props as any).onClick?.(e)),
+      onFocus: () => setTip(true), onBlur: () => setTip(false),
+      onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Escape') setTip(false); },
+    }, icon, showLabel ? h('span', null, label) : null, h(PressIndicator, { show: state.indicator })),
+    tip && !showLabel ? h('span', { id: tipId, role: 'tooltip', 'data-role': 'tooltip', className: 'pointer-events-none absolute left-1/2 top-full z-50 mt-1 -translate-x-1/2 whitespace-nowrap rounded-md border bg-background px-2 py-1 text-xs text-foreground shadow' }, tipText) : null);
+}
+
+/** One operation as the bar sees it (a structural subset of `ViewOperationConfig`). */
+export interface BarOperation {
+  name: string;
+  label: string;
+  icon?: string;
+  variant?: 'default' | 'destructive' | 'ghost' | 'outline' | 'link' | string;
+  /** `'menu'` sends it to the overflow menu, `'bar'` keeps it on the bar; unset: the first {@link BAR_MAX}. */
+  placement?: 'bar' | 'menu';
+  keyboardShortcut?: string;
+  confirm?: unknown;
+}
+
+/** Split operations into those on the bar and those in the menu. `placement` wins; the rest fill the bar up to `max`. */
+export function splitOperations<T extends BarOperation>(ops: readonly T[], max: number = BAR_MAX): { bar: T[]; menu: T[] } {
+  const bar: T[] = [];
+  const menu: T[] = [];
+  const pinned = ops.filter((o) => o.placement === 'bar').length;
+  let room = Math.max(max, pinned) - pinned;
+  for (const op of ops) {
+    if (op.placement === 'bar') bar.push(op);
+    else if (op.placement === 'menu') menu.push(op);
+    else if (room > 0) { bar.push(op); room -= 1; }
+    else menu.push(op);
+  }
+  return { bar, menu };
+}
+
+/** The overflow menu: a "more" icon button that opens a list of named actions. Escape or a pick closes it. */
+function MoreMenu({ items, onPick, label = 'More actions' }: { items: readonly { name: string; label: string; variant?: string }[]; onPick: (name: string) => unknown; label?: string }) {
+  const [open, setOpen] = React.useState(false);
+  if (items.length === 0) return null;
+  return h('span', { className: 'relative inline-flex', onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); } },
+    h(IconButton, { label, icon: '⋯', role: 'more', onPress: () => setOpen((o) => !o) }),
+    open ? h('div', { role: 'menu', 'data-role': 'menu', className: 'absolute right-0 top-full z-50 mt-1 flex min-w-40 flex-col rounded-md border bg-background p-1 shadow' },
+      items.map((it) => h('button', {
+        key: it.name, type: 'button', role: 'menuitem', 'data-operation': it.name, style: MENU_ITEM_STYLE,
+        className: `min-h-9 rounded px-2 py-1 text-left text-sm ${it.variant === 'destructive' ? 'text-destructive hover:bg-destructive/10' : 'hover:bg-accent'}`,
+        onClick: () => { setOpen(false); void onPick(it.name); },
+      }, it.label))) : null);
+}
+const MENU_ITEM_STYLE = { minHeight: 36 } as React.CSSProperties;
+
+export interface OperationBarProps {
+  operations: readonly BarOperation[];
+  /** Run an operation (the host handles confirmation / undo; see `confirm` on the operation). */
+  onRun: (op: BarOperation) => unknown;
+  /** Resolve an operation's `icon` name to a node (`undefined`: no icon, the label is drawn). Default: no icons. */
+  icons?: (name: string) => React.ReactNode | undefined;
+  /** How many operations stay on the bar before "more" (the split is a prop). Default {@link BAR_MAX}. */
+  max?: number;
+  /** Draw labels next to icons (when there is room). */
+  showLabels?: boolean;
+  className?: string;
+}
+
+/**
+ * The collection's operations: the first few as icon buttons, the rest in a "more" menu.
+ * A destructive operation is never an icon alone on the bar: it is drawn with its label.
+ */
+export function OperationBar({ operations, onRun, icons, max = BAR_MAX, showLabels = false, className = 'flex items-center gap-1' }: OperationBarProps) {
+  if (operations.length === 0) return null;
+  const { bar, menu } = splitOperations(operations, max);
+  return h('div', { role: 'toolbar', 'aria-label': 'Actions', 'data-zodal-operation-bar': '', className },
+    bar.map((op) => {
+      const icon = icons?.(op.icon ?? '');
+      const destructive = op.variant === 'destructive';
+      if (icon === undefined || icon === null) {
+        return h(ConfirmButton, { key: op.name, label: op.label, role: 'operation', run: () => onRun(op), className: destructive ? 'text-destructive' : '' });
+      }
+      return h(IconButton, {
+        key: op.name, label: op.label, icon, role: 'operation', onPress: () => onRun(op), shortcut: op.keyboardShortcut,
+        variant: destructive ? 'destructive' : 'default', showLabel: showLabels || destructive,
+      });
+    }),
+    h(MoreMenu, { items: menu, onPick: (name) => onRun(operations.find((o) => o.name === name)!) }));
+}
+
+export interface SelectionBarProps {
+  /** Selected count: "3 selected". Nothing renders at 0. */
+  count: number;
+  /** The selection's operations (first few on the bar, the rest in "more"). */
+  operations: readonly BarOperation[];
+  onRun: (op: BarOperation) => unknown;
+  /** Clear the selection (the close button). */
+  onClose: () => void;
+  /** Extra menu entries, e.g. "Select all", "Select all N matching". */
+  selectAll?: readonly { name: string; label: string }[];
+  onSelectAll?: (name: string) => unknown;
+  icons?: OperationBarProps['icons'];
+  max?: number;
+}
+
+/** The bar that replaces the {@link OperationBar} while items are selected: count, close, actions, select-all variants. */
+export function SelectionBar({ count, operations, onRun, onClose, selectAll = [], onSelectAll, icons, max }: SelectionBarProps) {
+  if (count === 0) return null;
+  const { bar, menu } = splitOperations(operations, max);
+  const menuItems = [...menu, ...selectAll.map((s) => ({ ...s, variant: 'default' }))];
+  const pick = (name: string) => {
+    const op = operations.find((o) => o.name === name);
+    return op ? onRun(op) : onSelectAll?.(name);
+  };
+  return h('div', { role: 'toolbar', 'aria-label': 'Actions on the selection', 'data-zodal-selection-bar': '', className: 'flex items-center gap-1 rounded border bg-background px-2 py-1' },
+    h(IconButton, { label: 'Clear selection', icon: '✕', role: 'close', onPress: onClose }),
+    h('span', { 'data-role': 'count', className: 'mr-auto text-sm font-medium' }, `${count} selected`),
+    bar.map((op) => {
+      const icon = icons?.(op.icon ?? '');
+      const destructive = op.variant === 'destructive';
+      return icon === undefined || icon === null
+        ? h(ConfirmButton, { key: op.name, label: op.label, role: 'operation', run: () => onRun(op), className: destructive ? 'text-destructive' : '' })
+        : h(IconButton, { key: op.name, label: op.label, icon, role: 'operation', onPress: () => onRun(op), variant: destructive ? 'destructive' : 'default', showLabel: destructive });
+    }),
+    h(MoreMenu, { items: menuItems, onPick: pick }));
+}
+
+export interface SheetProps {
+  open: boolean;
+  onClose: () => void;
+  /** The title (also the dialog's accessible name). */
+  title: string;
+  children?: React.ReactNode;
+  /** `'auto'` (default): bottom sheet under {@link NARROW_MAX_PX}, side panel above. */
+  placement?: 'auto' | 'bottom' | 'side';
+  /** Where to mount it (default `document.body`, so it sits above any sticky bar). */
+  container?: HTMLElement;
+}
+
+function useNarrow(): boolean {
+  const query = `(max-width: ${NARROW_MAX_PX}px)`;
+  const [narrow, setNarrow] = React.useState(() => (typeof window !== 'undefined' && window.matchMedia ? window.matchMedia(query).matches : false));
+  React.useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia(query);
+    const on = () => setNarrow(mq.matches);
+    mq.addEventListener?.('change', on);
+    return () => mq.removeEventListener?.('change', on);
+  }, [query]);
+  return narrow;
+}
+
+/**
+ * A bottom sheet on narrow widths and a side panel on wide ones. Title and grabber; closes on a
+ * scrim tap, a downward swipe on the grabber, or Escape; scrolls inside itself; mounted in a
+ * portal so it renders above sticky bars. Put the generated filter config inside it.
+ */
+export function Sheet({ open, onClose, title, children, placement = 'auto', container }: SheetProps) {
+  const narrow = useNarrow();
+  const startY = React.useRef<number | null>(null);
+  const titleId = React.useId();
+  React.useEffect(() => {
+    if (!open) return;
+    const on = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    document.addEventListener('keydown', on);
+    return () => document.removeEventListener('keydown', on);
+  }, [open, onClose]);
+  if (!open || typeof document === 'undefined') return null;
+  const bottom = placement === 'bottom' || (placement === 'auto' && narrow);
+  const panel = h('div', {
+    role: 'dialog', 'aria-modal': true, 'aria-labelledby': titleId, 'data-zodal-sheet': bottom ? 'bottom' : 'side',
+    className: `absolute flex flex-col bg-background text-foreground shadow-lg ${bottom ? 'inset-x-0 bottom-0 max-h-[85vh] rounded-t-xl border-t' : 'inset-y-0 right-0 w-96 max-w-full border-l'}`,
+  },
+    bottom ? h('div', {
+      'data-role': 'grabber', className: 'flex touch-none justify-center py-2',
+      onTouchStart: (e: React.TouchEvent) => { startY.current = e.touches[0]?.clientY ?? null; },
+      onTouchEnd: (e: React.TouchEvent) => {
+        const y = e.changedTouches[0]?.clientY;
+        if (startY.current !== null && y !== undefined && y - startY.current >= SWIPE_CLOSE_PX) onClose();
+        startY.current = null;
+      },
+    }, h('span', { className: 'h-1 w-10 rounded-full bg-muted' })) : null,
+    h('div', { className: 'flex items-center justify-between px-4 py-2' },
+      h('h2', { id: titleId, className: 'text-base font-medium' }, title),
+      h(IconButton, { label: 'Close', icon: '✕', role: 'close', onPress: onClose })),
+    h('div', { 'data-role': 'body', className: 'overflow-y-auto px-4 pb-4' }, children));
+  return createPortal(
+    h('div', { className: 'fixed inset-0 z-50', 'data-zodal-sheet-root': '' },
+      h('div', { 'data-role': 'scrim', className: 'absolute inset-0 bg-foreground/40', onClick: onClose }),
+      panel),
+    container ?? document.body);
+}

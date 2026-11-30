@@ -1,0 +1,111 @@
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import React, { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { IconButton, OperationBar, SelectionBar, Sheet, splitOperations } from '../src/index.js';
+
+(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+const h = React.createElement;
+let root: Root | undefined;
+let container: HTMLElement | undefined;
+afterEach(() => { act(() => root?.unmount()); container?.remove(); root = undefined; });
+function mount(el: React.ReactElement): HTMLElement {
+  container = document.createElement('div');
+  document.body.appendChild(container);
+  root = createRoot(container);
+  act(() => root!.render(el));
+  return container;
+}
+const click = (el: Element | null) => act(() => { el!.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+const ops = [
+  { name: 'a', label: 'Alpha', icon: 'a' }, { name: 'b', label: 'Beta', icon: 'b' },
+  { name: 'c', label: 'Gamma', icon: 'c' }, { name: 'd', label: 'Delta', icon: 'd' },
+  { name: 'rm', label: 'Delete', icon: 'x', variant: 'destructive' as const, placement: 'bar' as const },
+];
+const icons = (n: string) => h('i', null, n);
+beforeEach(() => { document.body.innerHTML = ''; });
+
+describe('IconButton', () => {
+  it('is named by aria-label, shows a tooltip on focus and hides it on Escape', () => {
+    const c = mount(h(IconButton, { label: 'Filter', icon: h('i'), onPress: () => {} }));
+    const b = c.querySelector('button')!;
+    expect(b.getAttribute('aria-label')).toBe('Filter');
+    act(() => { b.focus(); });
+    expect(c.querySelector('[role=tooltip]')?.textContent).toBe('Filter');
+    act(() => { b.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+    expect(c.querySelector('[role=tooltip]')).toBeNull();
+  });
+  it('showLabel draws the text and no tooltip', () => {
+    const c = mount(h(IconButton, { label: 'Filter', icon: h('i'), onPress: () => {}, showLabel: true }));
+    expect(c.querySelector('button')!.textContent).toContain('Filter');
+  });
+  it('requires a label (type-level)', () => {
+    // @ts-expect-error label is required
+    const bad = () => h(IconButton, { icon: h('i'), onPress: () => {} });
+    expect(typeof bad).toBe('function');
+  });
+});
+
+describe('OperationBar', () => {
+  it('splits by placement, then fills the bar up to max', () => {
+    const { bar, menu } = splitOperations(ops, 3);
+    expect(bar.map((o) => o.name)).toEqual(['a', 'b', 'rm']);
+    expect(menu.map((o) => o.name)).toEqual(['c', 'd']);
+    expect(splitOperations([{ name: 'x', label: 'X', placement: 'menu' }], 3).menu).toHaveLength(1);
+  });
+  it('draws icon buttons named by label; destructive keeps its visible label; the rest are in "more"', () => {
+    const run: string[] = [];
+    const c = mount(h(OperationBar, { operations: ops, icons, onRun: (o) => { run.push(o.name); } }));
+    expect(c.querySelector('[data-role=operation][aria-label=Alpha]')).not.toBeNull();
+    const rm = c.querySelector('[aria-label=Delete]')!;
+    expect(rm.textContent).toContain('Delete');
+    click(c.querySelector('[data-role=more]'));
+    const items = Array.from(c.querySelectorAll('[role=menuitem]')).map((e) => e.textContent);
+    expect(items).toEqual(['Gamma', 'Delta']);
+    click(c.querySelector('[role=menuitem]'));
+    expect(run).toEqual(['c']);
+  });
+  it('without an icon resolver every operation is drawn as its label (today\'s look)', () => {
+    const c = mount(h(OperationBar, { operations: ops.slice(0, 2), onRun: () => {} }));
+    expect(c.querySelector('[data-role=operation]')!.textContent).toBe('Alpha');
+    expect(c.querySelector('[aria-label=Alpha]')).toBeNull();
+  });
+});
+
+describe('SelectionBar', () => {
+  it('shows the count, closes, and puts select-all variants in the menu', () => {
+    let closed = 0; const picked: string[] = [];
+    const c = mount(h(SelectionBar, { count: 3, operations: ops.slice(0, 1), icons, onRun: () => {}, onClose: () => { closed++; }, selectAll: [{ name: 'all', label: 'Select all 40' }], onSelectAll: (n) => { picked.push(n); } }));
+    expect(c.querySelector('[data-role=count]')!.textContent).toBe('3 selected');
+    click(c.querySelector('[data-role=close]'));
+    expect(closed).toBe(1);
+    click(c.querySelector('[data-role=more]'));
+    click(c.querySelector('[role=menuitem]'));
+    expect(picked).toEqual(['all']);
+  });
+  it('renders nothing at zero', () => {
+    expect(mount(h(SelectionBar, { count: 0, operations: [], onRun: () => {}, onClose: () => {} })).innerHTML).toBe('');
+  });
+});
+
+describe('Sheet', () => {
+  it('closes on Escape, scrim tap and a downward swipe; mounts on body; is a dialog named by its title', () => {
+    let closed = 0;
+    mount(h(Sheet, { open: true, title: 'Filters', placement: 'bottom', onClose: () => { closed++; } }, h('p', null, 'body')));
+    const d = document.body.querySelector('[role=dialog]')!;
+    expect(d.parentElement!.parentElement).toBe(document.body);
+    expect(document.getElementById(d.getAttribute('aria-labelledby')!)!.textContent).toBe('Filters');
+    act(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
+    click(document.body.querySelector('[data-role=scrim]'));
+    const g = document.body.querySelector('[data-role=grabber]')!;
+    const touch = (type: string, y: number) => { const e = new Event(type, { bubbles: true }) as any; e.touches = [{ clientY: y }]; e.changedTouches = [{ clientY: y }]; return e; };
+    act(() => { g.dispatchEvent(touch('touchstart', 100)); g.dispatchEvent(touch('touchend', 200)); });
+    expect(closed).toBe(3);
+    expect(d.querySelector('[data-role=body]')!.className).toContain('overflow-y-auto');
+  });
+  it('renders nothing when closed; side panel when placement is side', () => {
+    mount(h(Sheet, { open: false, title: 'T', onClose: () => {} }));
+    expect(document.body.querySelector('[role=dialog]')).toBeNull();
+    act(() => root!.render(h(Sheet, { open: true, title: 'T', placement: 'side', onClose: () => {} })));
+    expect(document.body.querySelector('[data-zodal-sheet=side]')).not.toBeNull();
+  });
+});

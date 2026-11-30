@@ -268,3 +268,9 @@ npm run typecheck   # TypeScript type checking
 ## License
 
 MIT
+
+## Collection-screen primitives
+
+The frame around a generated table or list, usable on its own: `IconButton` (a required `label` is the `aria-label`, the tooltip and, with `showLabel`, the visible text), `OperationBar` (first few operations as icon buttons, the rest in a "more" menu; honours an operation's `placement`), `SelectionBar` (replaces the bar while items are selected) and `Sheet` (bottom sheet on narrow widths, side panel on wide; closes on scrim tap, swipe, Escape). Pass `icons={(name) => node}` to draw an operation's declared `icon`; without it operations are drawn as their labels. A destructive operation is never an icon alone on the bar.
+
+They use only theme-token classes, so a shadcn / tweakcn theme applies unchanged: `background`, `foreground`, `muted`, `muted-foreground`, `accent`, `border`, `destructive`, `primary`, `radius`.
