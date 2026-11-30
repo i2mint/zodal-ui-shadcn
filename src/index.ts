@@ -61,3 +61,7 @@ export {
 export type { SelectAllCheckboxProps, RowCheckboxProps, SelectionBannerProps, ActionBarProps, BulkAction } from './renderers/selection-renderers.js';
 export { TrashView, daysLeft } from './renderers/trash-view.js';
 export type { TrashViewProps } from './renderers/trash-view.js';
+export {
+  IconButton, OperationBar, SelectionBar, Sheet, splitOperations, SWIPE_CLOSE_PX, BAR_MAX, NARROW_MAX_PX,
+} from './renderers/collection-primitives.js';
+export type { IconButtonProps, BarOperation, OperationBarProps, SelectionBarProps, SheetProps } from './renderers/collection-primitives.js';
