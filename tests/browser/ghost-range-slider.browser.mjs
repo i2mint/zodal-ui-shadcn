@@ -100,6 +100,25 @@ try {
     check(v[other] === 2500 && v[side] !== 2500, `thumbs together, drag ${dx < 0 ? 'left' : 'right'}: the ${side ? 'high' : 'low'} thumb moves (${JSON.stringify(v)})`);
   }
 
+  // A finger (real touch events) on a thumb whose first movement is diagonal, on a page that
+  // scrolls: it drags the thumb, and the page does not scroll.
+  {
+    const cdp = await page.context().newCDPSession(page);
+    const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', {
+      type, touchPoints: type === 'touchEnd' ? [] : [{ x, y, radiusX: 8, radiusY: 8 }],
+    });
+    await page.evaluate(() => { document.body.style.minHeight = '3000px'; window.scrollTo(0, 0); });
+    await page.evaluate((v) => window.__set(v), [900, 4900]);
+    const c0 = await centre(thumbs.nth(1));
+    await touch('touchStart', c0.x, c0.y);
+    for (const [mx, my] of [[-10, 10], [-20, 20], [-40, 30], [-60, 35]]) await touch('touchMove', c0.x + mx, c0.y + my);
+    await touch('touchEnd');
+    const commits = await page.evaluate(() => window.__commits);
+    const scrolled = await page.evaluate(() => window.scrollY);
+    check(commits.length === 1 && scrolled === 0, `a diagonal touch on a thumb drags it without scrolling (commits ${commits.length}, scrolled ${scrolled}px)`);
+    await page.evaluate(() => { document.body.style.minHeight = ''; window.scrollTo(0, 0); });
+  }
+
   // Synthetic touch pointers on the track area.
   const pointer = (type, id, x, y) =>
     page.evaluate(([type, id, x, y]) => {

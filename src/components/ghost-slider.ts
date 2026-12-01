@@ -10,9 +10,13 @@
  * - A press on (or within a finger's width of) the thumb grabs it where it was pressed, and the
  *   thumb then follows the pointer 1:1; a press on the track moves the thumb there (a mouse at
  *   once; a touch on release, or as soon as it drags).
- * - A touch does nothing until it has moved a few pixels sideways, and the area allows vertical
- *   panning (`touch-action: pan-y`), so a scroll that starts on the slider scrolls and changes
+ * - A touch does nothing until it has moved a few pixels sideways, and the track allows vertical
+ *   panning (`touch-action: pan-y`), so a scroll that starts on the bare track scrolls and changes
  *   nothing (the browser cancels the pointer; a cancel reverts the preview).
+ * - The thumb itself never scrolls: a grip {@link SLIDER_TOUCH_TARGET_PX} wide is laid over it
+ *   with `touch-action: none`. A finger pressed on a thumb rarely starts straight sideways, and
+ *   under `pan-y` a first movement that is downward or diagonal made the browser take the gesture
+ *   for a scroll and cancel the drag, so the thumb sometimes did not follow (2026-12-01).
  * - One pointer at a time; the interactive area is 44px tall whatever the drawn thumb size.
  * - Keys (and assistive technology) still go through the native input: one commit per press.
  *
@@ -91,6 +95,24 @@ export const SLIDER_TOUCH_TARGET_PX = 44;
 export const SLIDER_TOUCH_SLOP_PX = 6;
 /** A touch this close to the thumb's centre grabs the thumb (half the touch target). */
 const TOUCH_GRAB_PX = SLIDER_TOUCH_TARGET_PX / 2;
+
+/**
+ * The style of a thumb's grip: a transparent area the width of a finger, centred on the thumb at
+ * `inlineStart` (a CSS length from the track's start edge, as {@link thumbLeft} gives), the full
+ * height of the touch target, where the browser never scrolls (`touch-action: none`). Pointers
+ * pressed on it reach the slider's own handlers like any other press.
+ */
+export function thumbGripStyle(inlineStart: string): React.CSSProperties {
+  return {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    insetInlineStart: inlineStart,
+    marginInlineStart: -SLIDER_TOUCH_TARGET_PX / 2,
+    width: SLIDER_TOUCH_TARGET_PX,
+    touchAction: 'none',
+  };
+}
 
 /** How many decimals a number is written with (`0.01` → 2, `1e-7` → 7, `2.5e-3` → 4). */
 function decimalsOf(n: number): number {
@@ -279,6 +301,14 @@ export function GhostSlider({
       onChange: (e: React.ChangeEvent<HTMLInputElement>) => onValueChange?.(Number(e.target.value)),
       ...aria,
     }),
+    // The grip follows the thumb; before the ghost, so the ghost is drawn over it (neither is seen).
+    disabled
+      ? null
+      : h('span', {
+          'aria-hidden': true,
+          'data-slot': 'slider-grip',
+          style: thumbGripStyle(thumbLeft(valuePercent(value, min, max), thumbSize)),
+        }),
     showGhost
       ? h('span', {
           'aria-hidden': true,

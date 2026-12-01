@@ -17,8 +17,10 @@
  * - One pointer at a time: a second finger is ignored.
  * - A press on a thumb grabs it where it was pressed (no jump); a press on the track moves the
  *   nearer thumb there. A touch does nothing until it has moved a few pixels sideways, and the
- *   track allows vertical panning (`touch-action: pan-y`), so a scroll that starts on the slider
- *   scrolls the page and changes nothing (the browser cancels the pointer; a cancel reverts).
+ *   track allows vertical panning (`touch-action: pan-y`), so a scroll that starts on the bare
+ *   track scrolls the page and changes nothing (the browser cancels the pointer; a cancel reverts).
+ *   Each thumb has a finger-wide grip where the browser never scrolls (`thumbGripStyle`), so a
+ *   press on a thumb that starts downward or diagonally still drags it.
  * - When both thumbs sit together, the first move's direction picks which one moves.
  * - A key moves its thumb at least far enough to change the (rounded) value: one percentile of
  *   the track per arrow, ten per Page key, then on until the value actually changes.
@@ -33,7 +35,7 @@
  */
 
 import React from 'react';
-import { thumbLeft } from './ghost-slider.js';
+import { thumbGripStyle, thumbLeft } from './ghost-slider.js';
 import type { SliderScale } from './slider-scale.js';
 
 const h = React.createElement;
@@ -392,6 +394,9 @@ export function GhostRangeSlider({
         }),
       ),
       ...ghosts,
+      ...(disabled
+        ? []
+        : sides.map((s) => h('span', { key: `grip${s}`, 'aria-hidden': true, 'data-slot': 'range-slider-grip', style: thumbGripStyle(thumbLeft(positions[s] * 100, thumbSize)) }))),
       ...sides.map((s) =>
         h('div', {
           key: `thumb${s}`,

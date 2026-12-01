@@ -133,6 +133,40 @@ try {
     check(commits.length === (Math.abs(dx) > 5 ? 1 : 0), `touch from ${start}: ${Math.abs(dx) > 5 ? 'one commit' : 'no commit'} (got ${JSON.stringify(commits)})`);
   }
 
+  // On a page that scrolls, a finger on the thumb whose first movement is downward or diagonal
+  // (how a thumb press often starts) still drags it: the browser must not take it for a scroll
+  // and cancel the drag. A vertical swipe that starts on the bare track still scrolls the page.
+  await page.evaluate(() => { document.body.style.minHeight = '3000px'; });
+  for (const [label, moves] of [
+    ['12px down first', [[2, 12], [8, 14], [30, 14], [60, 14], [90, 14]]],
+    ['diagonal', [[10, 10], [20, 20], [40, 30], [60, 35], [90, 35]]],
+  ]) {
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.evaluate((v) => window.__set(v), 20);
+    const t0 = await thumbCentre();
+    await touch('touchStart', t0.x, t0.y);
+    for (const [mx, my] of moves) await touch('touchMove', t0.x + mx, t0.y + my);
+    await touch('touchEnd');
+    const commits = await page.evaluate(() => window.__commits);
+    const scrolled = await page.evaluate(() => window.scrollY);
+    check(commits.length === 1 && commits[0] > 40, `a touch on the thumb starting ${label} drags it (commits ${JSON.stringify(commits)})`);
+    check(scrolled === 0, `a touch on the thumb starting ${label} does not scroll the page (scrolled ${scrolled}px)`);
+  }
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.evaluate((v) => window.__set(v), 20);
+  {
+    const b = await input.boundingBox();
+    const x = b.x + b.width * 0.85; // far from the thumb at 20
+    await touch('touchStart', x, b.y + b.height / 2);
+    for (const dy of [-10, -30, -60, -90]) await touch('touchMove', x, b.y + b.height / 2 + dy);
+    await touch('touchEnd');
+    await page.waitForTimeout(100);
+    const commits = await page.evaluate(() => window.__commits);
+    const scrolled = await page.evaluate(() => window.scrollY);
+    check(commits.length === 0 && scrolled > 0, `a vertical swipe on the bare track scrolls (${scrolled}px) and changes nothing (commits ${JSON.stringify(commits)})`);
+  }
+  await page.evaluate(() => { document.body.style.minHeight = ''; window.scrollTo(0, 0); });
+
   // A tap on the track moves the thumb there.
   await page.evaluate(() => window.__set(10));
   const box = await input.boundingBox();
