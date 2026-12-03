@@ -76,6 +76,42 @@ export interface BarOperation {
   placement?: 'bar' | 'menu';
   keyboardShortcut?: string;
   confirm?: unknown;
+  /** How many of the selected items the operation applies to (a {@link SelectionBar}); default: all of them. */
+  eligible?: number;
+  /** The past participle for the refusal line ("added"). Default: the label in lower case. */
+  past?: string;
+  /** Why the others are refused, shown before the click ("no file"). */
+  refusedReason?: string;
+  /** Ask first, with the count ("Delete 12 songs?"), in a {@link SelectionBar}. Leave off when one Undo takes it back; `confirm` stays the host's. */
+  confirmWithCount?: boolean;
+}
+
+/** An operation the selection bar must draw with its label: it asks first, or refuses some of the selection. */
+function needsBulkUi(op: BarOperation, count: number): boolean {
+  return op.confirmWithCount === true || (op.eligible ?? count) < count;
+}
+
+/** The refusal line: "3 of 12 can't be added: no file", or `null` when none are refused. */
+export function refusalText(a: Pick<BarOperation, 'label' | 'eligible' | 'past' | 'refusedReason'>, count: number): string | null {
+  const eligible = a.eligible ?? count;
+  if (eligible >= count) return null;
+  const refused = count - eligible;
+  return `${refused} of ${count} can't be ${a.past ?? a.label.toLowerCase()}${a.refusedReason ? `: ${a.refusedReason}` : ''}`;
+}
+
+type Noun = { one: string; many: string };
+
+function BulkButton({ op, count, onRun, noun }: { op: BarOperation; count: number; onRun: (op: BarOperation) => unknown; noun: Noun }) {
+  const eligible = op.eligible ?? count;
+  const refusal = refusalText(op, count);
+  const refusalId = `refusal-${op.name}`;
+  return h('span', { className: 'inline-flex flex-col', 'data-action': op.name },
+    h(ConfirmButton, {
+      label: op.label, role: 'action', run: () => onRun(op), disabled: eligible === 0,
+      confirmText: op.confirmWithCount ? `${op.label} ${eligible} ${eligible === 1 ? noun.one : noun.many}?` : undefined,
+      className: op.variant === 'destructive' ? 'text-destructive' : '', describedBy: refusal ? refusalId : undefined,
+    }),
+    refusal ? h('span', { id: refusalId, 'data-role': 'refusal', className: 'text-xs text-muted-foreground' }, refusal) : null);
 }
 
 /** Split operations into those on the bar and those in the menu. `placement` wins; the rest fill the bar up to `max`. */
@@ -149,27 +185,36 @@ export interface SelectionBarProps {
   /** The selection's operations (first few on the bar, the rest in "more"). */
   operations: readonly BarOperation[];
   onRun: (op: BarOperation) => unknown;
-  /** Clear the selection (the close button). */
-  onClose: () => void;
+  /** Clear the selection (the close button; none is drawn without it). */
+  onClose?: () => void;
   /** Extra menu entries, e.g. "Select all", "Select all N matching". */
   selectAll?: readonly { name: string; label: string }[];
   onSelectAll?: (name: string) => unknown;
   icons?: OperationBarProps['icons'];
   max?: number;
+  /** Words for a confirmation ("Delete 12 songs?"). */
+  noun?: Noun;
+  /** Draw every operation with its label (and refusal line), none as an icon or in the menu: the old `ActionBar`. */
+  labelled?: boolean;
 }
 
 /** The bar that replaces the {@link OperationBar} while items are selected: count, close, actions, select-all variants. */
-export function SelectionBar({ count, operations, onRun, onClose, selectAll = [], onSelectAll, icons, max }: SelectionBarProps) {
+export function SelectionBar({ count, operations, onRun, onClose, selectAll = [], onSelectAll, icons, max, noun = { one: 'item', many: 'items' }, labelled = false }: SelectionBarProps) {
   if (count === 0) return null;
-  const { bar, menu } = splitOperations(operations, max);
+  // An operation that asks first or refuses part of the selection stays on the bar, drawn with its
+  // label and its refusal line (a menu entry or an icon cannot show either); the rest split as before.
+  const isPinned = (o: BarOperation) => labelled || needsBulkUi(o, count);
+  const pinned = operations.filter(isPinned);
+  const { bar, menu } = splitOperations(operations.filter((o) => !isPinned(o)), max);
   const menuItems = [...menu, ...selectAll.map((s) => ({ ...s, variant: 'default' }))];
   const pick = (name: string) => {
     const op = operations.find((o) => o.name === name);
     return op ? onRun(op) : onSelectAll?.(name);
   };
-  return h('div', { role: 'toolbar', 'aria-label': 'Actions on the selection', 'data-zodal-selection-bar': '', className: 'flex items-center gap-1 rounded border bg-background px-2 py-1' },
-    h(IconButton, { label: 'Clear selection', icon: '✕', role: 'close', onPress: onClose }),
-    h('span', { 'data-role': 'count', className: 'mr-auto text-sm font-medium' }, `${count} selected`),
+  return h('div', { role: 'toolbar', 'aria-label': 'Actions on the selection', 'data-zodal-selection-bar': '', className: 'flex flex-wrap items-start gap-1 rounded border bg-background px-2 py-1' },
+    onClose ? h(IconButton, { label: 'Clear selection', icon: '✕', role: 'close', onPress: onClose }) : null,
+    h('span', { 'data-role': 'count', className: 'mr-auto self-center text-sm font-medium' }, `${count} selected`),
+    pinned.map((op) => h(BulkButton, { key: op.name, op, count, onRun, noun })),
     bar.map((op) => {
       const icon = icons?.(op.icon ?? '');
       const destructive = op.variant === 'destructive';
