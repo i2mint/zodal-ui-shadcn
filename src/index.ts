@@ -59,7 +59,6 @@ export { usePress, PressIndicator, PRESS_CLASS } from './press.js';
 export type { PressOptions, PressProps } from './press.js';
 export { FEEDBACK_MS, feedbackFor, createActionFeedback, isCommandFailure } from './action-feedback.js';
 export type { FeedbackLevel, ActionStatus, ActionFeedbackState, ActionFeedbackOptions, ActionFeedback, FeedbackClock } from './action-feedback.js';
-<<<<<<< HEAD
 export { ViewSwitcher, pickPresentation, CHIPS_MAX, MENU_MAX } from './renderers/view-switcher.js';
 export type { ViewSwitcherProps, SwitcherView, ViewPresentation } from './renderers/view-switcher.js';
 export {
@@ -73,7 +72,6 @@ export {
   IconButton, OperationBar, SelectionBar, Sheet, splitOperations, SWIPE_CLOSE_PX, BAR_MAX, NARROW_MAX_PX,
 } from './renderers/collection-primitives.js';
 export type { IconButtonProps, BarOperation, OperationBarProps, SelectionBarProps, SheetProps } from './renderers/collection-primitives.js';
-=======
 export {
   createTagInput,
   createChipFilter,
@@ -106,4 +104,3 @@ export type {
   BoundFieldProps,
   FieldRenderContext,
 } from './types.js';
->>>>>>> 39ebf8a (feat: tag widgets for array fields (chip input, chip filter, chip cell); 0.3.5)
