@@ -109,3 +109,33 @@ describe('Sheet', () => {
     expect(document.body.querySelector('[data-zodal-sheet=side]')).not.toBeNull();
   });
 });
+
+describe('SelectionBar: refusal lines and confirmation (absorbed from ActionBar)', () => {
+  const noun = { one: 'song', many: 'songs' };
+  const bulk = [
+    { name: 'add', label: 'Add', icon: 'a', past: 'added', eligible: 9, refusedReason: 'no file' },
+    { name: 'rm', label: 'Delete', icon: 'x', variant: 'destructive' as const, confirmWithCount: true },
+    { name: 'tag', label: 'Tag', icon: 't' },
+  ];
+  it('an operation that refuses some of the selection shows its refusal line before the click', () => {
+    const c = mount(h(SelectionBar, { count: 12, operations: bulk, icons, noun, onRun: () => {} }));
+    expect(c.querySelector('[data-action=add] [data-role=refusal]')!.textContent).toBe("3 of 12 can't be added: no file");
+    // an unrefused, unconfirmed operation stays an icon button on the bar
+    expect(c.querySelector('[data-action=tag]')).toBeNull();
+    expect(c.querySelector('button[aria-label=Tag]')).not.toBeNull();
+  });
+  it('confirmWithCount asks with the count before running; a plain confirm stays the host\'s', async () => {
+    const ran: string[] = [];
+    const c = mount(h(SelectionBar, { count: 12, operations: [...bulk, { name: 'host', label: 'Host', confirm: true }], icons, noun, onRun: (o) => { ran.push(o.name); } }));
+    click(c.querySelector('[data-action=rm] [data-role=action]'));
+    expect(ran).toEqual([]);
+    expect(c.querySelector('[data-action=rm] [data-role=action]')!.textContent).toBe('Delete 12 songs?');
+    click(c.querySelector('[data-action=rm] [data-role=cancel]'));
+    expect(ran).toEqual([]);
+    expect(c.querySelector('[data-action=host]')).toBeNull(); // not drawn as a bulk button: the host confirms
+  });
+  it('no close button without onClose', () => {
+    const c = mount(h(SelectionBar, { count: 2, operations: [], onRun: () => {} }));
+    expect(c.querySelector('[data-role=close]')).toBeNull();
+  });
+});

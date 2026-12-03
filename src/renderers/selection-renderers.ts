@@ -9,6 +9,7 @@
 
 import React from 'react';
 import { ConfirmButton, PressButton, useTap } from './confirm-button.js';
+import { SelectionBar, refusalText, type BarOperation } from './collection-primitives.js';
 
 const h = React.createElement;
 
@@ -149,21 +150,14 @@ export function SelectionBanner(p: SelectionBannerProps) {
     h(BannerButton, { label: 'Clear', run: p.onClear, role: 'clear' }));
 }
 
-/** A bulk action offered on the selection. */
-export interface BulkAction {
-  name: string;
-  label: string;
+/** @deprecated Use {@link BarOperation} (the same fields: `eligible`, `past`, `refusedReason`, `confirm`) with {@link SelectionBar}. */
+export interface BulkAction extends Omit<BarOperation, 'confirm' | 'confirmWithCount' | 'variant'> {
   variant?: 'default' | 'destructive';
-  /** How many of the selected items the action applies to. Default: all of them. */
-  eligible?: number;
-  /** The past participle for the refusal line ("added"). Default: the label in lower case. */
-  past?: string;
-  /** Why the others are refused, shown before the click ("no file"). */
-  refusedReason?: string;
   /** Ask first (with the count). Leave off when one Undo takes the whole operation back. */
   confirm?: boolean;
 }
 
+/** @deprecated Use {@link SelectionBarProps}. */
 export interface ActionBarProps {
   /** Selected count (what "N selected" says). */
   count: number;
@@ -174,31 +168,12 @@ export interface ActionBarProps {
   noun?: { one: string; many: string };
 }
 
-/** The refusal line: "3 of 12 can't be added: no file", or `null` when none are refused. */
-export function refusalText(a: BulkAction, count: number): string | null {
-  const eligible = a.eligible ?? count;
-  if (eligible >= count) return null;
-  const refused = count - eligible;
-  return `${refused} of ${count} can't be ${a.past ?? a.label.toLowerCase()}${a.refusedReason ? `: ${a.refusedReason}` : ''}`;
-}
+export { refusalText };
 
-function BulkButton({ action, count, onAction, noun }: { action: BulkAction; count: number; onAction: ActionBarProps['onAction']; noun: { one: string; many: string } }) {
-  const eligible = action.eligible ?? count;
-  const refusal = refusalText(action, count);
-  const refusalId = `refusal-${action.name}`;
-  return h('span', { className: 'inline-flex flex-col', 'data-action': action.name },
-    h(ConfirmButton, {
-      label: action.label, role: 'action', run: () => onAction(action), disabled: eligible === 0,
-      confirmText: action.confirm ? `${action.label} ${eligible} ${eligible === 1 ? noun.one : noun.many}?` : undefined,
-      className: action.variant === 'destructive' ? 'text-destructive' : '', describedBy: refusal ? refusalId : undefined,
-    }),
-    refusal ? h('span', { id: refusalId, 'data-role': 'refusal', className: 'text-xs text-muted-foreground' }, refusal) : null);
-}
-
-/** The bar that appears while something is selected: the count and the bulk actions. */
+/**
+ * @deprecated Use {@link SelectionBar}, which now carries the refusal lines and the confirmation.
+ * Kept as an alias: the count and the bulk actions, no close button (a selection is cleared elsewhere).
+ */
 export function ActionBar({ count, actions, onAction, noun = { one: 'item', many: 'items' } }: ActionBarProps) {
-  if (count === 0) return null;
-  return h('div', { role: 'toolbar', 'aria-label': 'Actions on the selection', 'data-zodal-action-bar': '', className: 'flex flex-wrap items-start gap-2 rounded border bg-background px-3 py-2' },
-    h('span', { 'data-role': 'count', className: 'self-center text-sm font-medium' }, `${count} selected`),
-    actions.map((a) => h(BulkButton, { key: a.name, action: a, count, onAction, noun })));
+  return h(SelectionBar, { count, operations: actions.map((a) => ({ ...a, confirm: undefined, confirmWithCount: a.confirm, placement: 'bar' as const })), onRun: (op) => onAction(actions.find((a) => a.name === op.name)!), noun, labelled: true });
 }
