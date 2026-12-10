@@ -25,7 +25,7 @@ import React from 'react';
 import { groupItems } from '../group-items.js';
 import { usePress, PressIndicator, PRESS_CLASS } from '../press.js';
 import type { ViewConfig, ViewFieldConfig, ViewOperationConfig } from '../view-types.js';
-import { FEEDBACK_MS } from '../action-feedback.js';
+import { FEEDBACK_MS, operationKey, type OperationStatusSource } from '../action-feedback.js';
 
 type Item = Record<string, unknown>;
 const h = React.createElement;
@@ -49,6 +49,13 @@ export interface ItemViewProps {
    * work's promise (or command result): the button stays pending, and ignores presses, until it settles.
    */
   onOperation?: (operation: ViewOperationConfig, item: Item) => unknown;
+  /**
+   * A shared status of operations (`createOperationStatus()`, zodal#112): an operation run from
+   * a palette or a hotkey shows pending on its button here, and the button ignores presses
+   * meanwhile. The dispatcher writes it under `operationKey(op, itemId?)`. Default: each button
+   * tracks only its own presses.
+   */
+  operationStatus?: OperationStatusSource;
   /** Override how a value is drawn (e.g. with a cell renderer from the registry). */
   renderValue?: ValueRenderer;
   /**
@@ -181,10 +188,18 @@ function badges(item: Item, field: ViewFieldConfig): React.ReactElement[] {
 // ============================================================================
 
 type RunOperation = (op: ViewOperationConfig) => unknown;
+/** Where a button's shared status lives; no `itemId` for collection and selection operations. */
+type ButtonStatus = { source: OperationStatusSource; itemId?: string };
+
+const statusFor = (source: OperationStatusSource | undefined, itemId?: string): ButtonStatus | undefined =>
+  source ? { source, itemId } : undefined;
 
 /** One operation button, with press feedback (its own pending state and double-tap guard). */
-function OperationButton({ op, run }: { op: ViewOperationConfig; run: RunOperation }) {
-  const { props, state } = usePress(() => run(op), { stopPropagation: true });
+function OperationButton({ op, run, status }: { op: ViewOperationConfig; run: RunOperation; status?: ButtonStatus }) {
+  const { props, state } = usePress(() => run(op), {
+    stopPropagation: true,
+    ...(status ? { status: { source: status.source, key: operationKey(op.name, status.itemId) } } : {}),
+  });
   return h('button', {
     type: 'button',
     className: `${PRESS_CLASS} rounded-md px-2 py-1 text-sm ${op.variant === 'destructive' ? 'text-destructive hover:bg-destructive/10' : 'hover:bg-accent'}`,
@@ -196,9 +211,9 @@ function OperationButton({ op, run }: { op: ViewOperationConfig; run: RunOperati
   }, op.label, h(PressIndicator, { show: state.indicator }));
 }
 
-function Operations({ ops, run, className = 'flex gap-1' }: { ops: ViewOperationConfig[]; run: RunOperation; className?: string }) {
+function Operations({ ops, run, status, className = 'flex gap-1' }: { ops: ViewOperationConfig[]; run: RunOperation; status?: ButtonStatus; className?: string }) {
   if (ops.length === 0) return null;
-  return h('div', { className, 'data-role': 'actions' }, ...ops.map((op) => h(OperationButton, { key: op.name, op, run })));
+  return h('div', { className, 'data-role': 'actions' }, ...ops.map((op) => h(OperationButton, { key: op.name, op, run, status })));
 }
 
 function labelText(item: Item, config: ViewConfig): string {
@@ -295,7 +310,7 @@ export function ListItem(props: ItemViewProps) {
     h(Image, { item, config, className: 'h-10 w-10 shrink-0 rounded' }),
     h('div', { className: 'flex min-w-0 flex-1 flex-col gap-1' }, h(Body, props)),
     indicator,
-    onOperation ? h(Operations, { ops: config.operations.item, run: (op) => onOperation(op, item) }) : null,
+    onOperation ? h(Operations, { ops: config.operations.item, run: (op) => onOperation(op, item), status: statusFor(props.operationStatus, itemId(item, config)) }) : null,
     props.reorderControls ? h(ReorderButtons, { label: labelText(item, config), reorder: props.reorderControls }) : null,
   );
 }
@@ -307,7 +322,7 @@ export function GridCard(props: ItemViewProps) {
   return h('article', { className: `flex flex-col overflow-hidden rounded-lg border bg-card text-card-foreground shadow-sm${pressClass}`, 'data-role': 'card', ...rootProps },
     h(Image, { item, config, className: 'aspect-video w-full' }),
     h('div', { className: 'flex flex-col gap-2 p-3' }, h(SelectBox, props), h(Body, props), indicator),
-    onOperation ? h(Operations, { ops: config.operations.item, run: (op) => onOperation(op, item), className: 'flex gap-1 border-t p-2' }) : null,
+    onOperation ? h(Operations, { ops: config.operations.item, run: (op) => onOperation(op, item), status: statusFor(props.operationStatus, itemId(item, config)), className: 'flex gap-1 border-t p-2' }) : null,
     props.reorderControls ? h('div', { className: 'border-t p-2' }, h(ReorderButtons, { label: labelText(item, config), reorder: props.reorderControls })) : null,
   );
 }
@@ -380,6 +395,7 @@ export function CollectionView(props: CollectionViewProps) {
         selected: selectedIds.includes(itemId(item, config)),
         onSelect: props.onSelect,
         onOperation: props.onOperation,
+        operationStatus: props.operationStatus,
         renderValue: props.renderValue,
         onOpen: props.onOpen,
       }),
@@ -395,6 +411,7 @@ export function CollectionView(props: CollectionViewProps) {
     ? h(Operations, {
         ops: toolbarOps,
         className: 'flex gap-2 pb-2',
+        status: statusFor(props.operationStatus),
         run: (op) => onCollectionOperation(op, config.operations.selection.includes(op) ? selected : []),
       })
     : null;

@@ -6,7 +6,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { CollectionView, GridCard, ListItem, usePress, PRESS_CLASS, FEEDBACK_MS } from '../src/index.js';
+import { CollectionView, GridCard, ListItem, usePress, PRESS_CLASS, FEEDBACK_MS, createOperationStatus, operationKey, createActionFeedback } from '../src/index.js';
 import type { ViewConfig } from '../src/index.js';
 import * as shadcn from '../src/index.js';
 import * as zodalUi from '@zodal/ui';
@@ -180,5 +180,45 @@ describe('the feedback primitives are @zodal/ui\'s own', () => {
     expect(shadcn.feedbackFor).toBe(zodalUi.feedbackFor);
     expect(shadcn.createActionFeedback).toBe(zodalUi.createActionFeedback);
     expect(shadcn.isCommandFailure).toBe(zodalUi.isCommandFailure);
+  });
+});
+
+describe('shared operation status (zodal#112)', () => {
+  const launchIn = (c: HTMLElement) => c.querySelector<HTMLButtonElement>('[data-operation="launch"]')!;
+
+  it('shows a run dispatched elsewhere on the button, and ignores presses meanwhile', async () => {
+    const source = createOperationStatus();
+    const onOperation = vi.fn();
+    const work = deferred();
+    // StrictMode mounts, unmounts and re-mounts effects: the subscription must survive that.
+    const c = mount(h(React.StrictMode, null, h(CollectionView, { items: [item], config, onOperation, operationStatus: source })));
+    const palette = createActionFeedback(() => work.promise, { shared: { source, key: operationKey('launch', 'a') } });
+
+    act(() => void palette.run());
+    expect(launchIn(c).getAttribute('aria-busy')).toBe('true');
+    act(() => launchIn(c).click());
+    expect(onOperation).not.toHaveBeenCalled();
+
+    await act(async () => work.resolve());
+    expect(launchIn(c).hasAttribute('data-pending')).toBe(false);
+    expect(launchIn(c).getAttribute('data-status')).toBe('success');
+    act(() => launchIn(c).click());
+    expect(onOperation).toHaveBeenCalledTimes(1);
+  });
+
+  it('a press writes the source, under the item id or the bare operation name', async () => {
+    const source = createOperationStatus();
+    const c = mount(h(CollectionView, { items: [item], config, onOperation: never, onCollectionOperation: never, operationStatus: source }));
+    act(() => launchIn(c).click());
+    act(() => c.querySelector<HTMLButtonElement>('[data-operation="create"]')!.click());
+    expect(source.get(operationKey('launch', 'a'))?.status).toBe('pending');
+    expect(source.get(operationKey('create'))?.status).toBe('pending');
+  });
+
+  it('a button mounted while the operation is already running starts out pending', () => {
+    const source = createOperationStatus();
+    source.set(operationKey('launch', 'a'), { status: 'pending', indicator: false });
+    const c = mount(h(GridCard, { item, config, onOperation: never, operationStatus: source }));
+    expect(launchIn(c).getAttribute('aria-disabled')).toBe('true');
   });
 });
