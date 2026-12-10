@@ -2,7 +2,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import { contentCellRenderers } from '../src/index.js';
+import { contentCellRenderers, usePress } from '../src/index.js';
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 const draw = (ref: object) => {
@@ -40,15 +40,20 @@ describe('media content cells', () => {
     second.pause = vi.fn();
     act(() => second.dispatchEvent(new Event('play', { bubbles: true })));
     expect(first.pause).toHaveBeenCalled();
-    expect(second.pause).not.toHaveBeenCalled();
-  });
-
-  it('a click on the player does not reach the row', () => {
-    const onRow = vi.fn();
-    const player = draw(ref('audio/mpeg')) as HTMLElement;
-    document.body.addEventListener('click', onRow);
+    expect(second.pause).not.toHaveBeenCalled(  it('a press on the player is not a press on the row around it', () => {
+    const open = vi.fn();
+    const host = document.body.appendChild(document.createElement('div'));
+    const Cell = contentCellRenderers[0]!.renderer;
+    function Row() {
+      const { props } = usePress(open);
+      return React.createElement('div', props, React.createElement(Cell, { value: ref('audio/mpeg'), config: {} as any, row: {} }));
+    }
+    act(() => createRoot(host).render(React.createElement(Row)));
+    const row = host.firstElementChild!;
+    const player = row.querySelector('audio')!;
+    act(() => void player.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })));
+    expect(row.hasAttribute('data-pressed')).toBe(false);
     act(() => player.click());
-    document.body.removeEventListener('click', onRow);
-    expect(onRow).not.toHaveBeenCalled();
+    expect(open).not.toHaveBeenCalled();
   });
 });

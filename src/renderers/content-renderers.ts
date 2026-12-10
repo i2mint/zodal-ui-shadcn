@@ -58,12 +58,10 @@ function ContentCell({ value, config }: CellProps) {
         controls: true,
         // Nothing is fetched until play: a table of fifty recordings costs no bandwidth.
         preload: 'none',
-        'aria-label': ref.field,
+        'aria-label': config.header ?? ref.field,
         'data-zodal-media': '',
         className: kind === 'audio' ? 'h-8 w-56 max-w-full' : 'max-h-24 w-40 max-w-full rounded',
         onPlay: pauseOtherPlayers,
-        // Pressing the player must not open the row around it.
-        onClick: (e: React.MouseEvent) => e.stopPropagation(),
         ...(kind === 'video' ? { playsInline: true } : {}),
       });
     }
