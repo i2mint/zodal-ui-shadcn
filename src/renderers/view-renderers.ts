@@ -192,7 +192,8 @@ type RunOperation = (op: ViewOperationConfig) => unknown;
 type ButtonStatus = { source: OperationStatusSource; itemId?: string };
 
 const statusFor = (source: OperationStatusSource | undefined, itemId?: string): ButtonStatus | undefined =>
-  source ? { source, itemId } : undefined;
+  // An item with no id would share one key with every other such item: it keeps its own state.
+  source && itemId !== '' ? { source, itemId } : undefined;
 
 /** One operation button, with press feedback (its own pending state and double-tap guard). */
 function OperationButton({ op, run, status }: { op: ViewOperationConfig; run: RunOperation; status?: ButtonStatus }) {
