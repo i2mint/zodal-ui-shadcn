@@ -10,6 +10,7 @@ import { isContentRef } from '@zodal/core';
 import { PRIORITY } from '@zodal/ui';
 import type { RendererEntry } from '@zodal/ui';
 import type { CellProps, FormFieldProps } from '../types.js';
+import { errorAria, errorMessage } from '../field-error.js';
 
 // ============================================================================
 // Cell Renderer: Content download/preview
@@ -62,7 +63,7 @@ function ContentCell({ value, config }: CellProps) {
 // Form Renderer: File upload
 // ============================================================================
 
-function FileUploadInput({ field, config }: FormFieldProps) {
+function FileUploadInput({ field, config, error }: FormFieldProps) {
   const handleChange = (e: any) => {
     const files = e.target.files;
     if (files && files.length > 0) {
@@ -90,9 +91,11 @@ function FileUploadInput({ field, config }: FormFieldProps) {
       required: config.required,
       disabled: config.disabled,
       onChange: handleChange,
+      ...errorAria(config.name, error),
       className: 'block w-full text-sm file:mr-4 file:py-2 file:px-4 file:rounded file:border-0 file:text-sm file:font-semibold file:bg-primary/10 file:text-primary hover:file:bg-primary/20',
       key: 'input',
     }),
+    error ? React.createElement(React.Fragment, { key: 'error' }, errorMessage(config.name, error)) : null,
   ];
 
   if (config.helpText) {

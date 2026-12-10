@@ -87,6 +87,8 @@ export interface GhostSliderProps {
   className?: string;
   'aria-label'?: string;
   'aria-labelledby'?: string;
+  'aria-invalid'?: true;
+  'aria-describedby'?: string;
 }
 
 /** Minimum height of the interactive area: tw-frontend-ux §8. */
