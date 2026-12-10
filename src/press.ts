@@ -15,7 +15,7 @@
  */
 
 import React from 'react';
-import { createActionFeedback, type ActionFeedback, type ActionFeedbackOptions, type ActionFeedbackState } from './action-feedback.js';
+import { createActionFeedback, type ActionFeedback, type ActionFeedbackOptions, type ActionFeedbackState, type OperationStatusSource } from './action-feedback.js';
 
 const h = React.createElement;
 
@@ -25,7 +25,14 @@ export interface PressOptions<R = unknown> extends Pick<ActionFeedbackOptions<R>
   enterKey?: boolean;
   /** Stop the click from reaching an ancestor (a button inside a clickable card). */
   stopPropagation?: boolean;
-  /** Called when the action settles (or is reset): show a failure's message here. */
+  /**
+   * The operation's state in a shared {@link OperationStatusSource} (zodal#112): a run from
+   * anywhere (a palette, a hotkey, another button) shows here, and a press while it is pending
+   * is ignored. Default: this element's own state. `onSettled` fires only for this element's own
+   * presses; a settled outcome stays in the source until the next run replaces it.
+   */
+  status?: { source: OperationStatusSource; key: string };
+  /** Called when a press on this element settles (or is reset): show a failure's message here. */
   onSettled?: (state: Readonly<ActionFeedbackState<R>>) => void;
 }
 
@@ -60,6 +67,11 @@ const OWN_PRESS = '[data-zodal-press], button, a[href], input, select, textarea,
 
 /** Every mounted press's reset, for a back/forward-cache restore: one window listener, not one per row. */
 const resets = new Set<() => void>();
+const IDLE = Object.freeze({ status: 'idle', indicator: false }) as ActionFeedbackState<never>;
+const noUnsubscribe = () => {};
+const sameState = (a: ActionFeedbackState<unknown> | undefined, b: ActionFeedbackState<unknown> | undefined) =>
+  a === b ||
+  (!!a && !!b && a.status === b.status && a.indicator === b.indicator && Object.is(a.result, b.result) && Object.is(a.error, b.error));
 let pageshowInstalled = false;
 function trackForPageshow(reset: () => void): () => void {
   if (!pageshowInstalled && typeof window !== 'undefined') {
@@ -88,18 +100,41 @@ function trackForPageshow(reset: () => void): () => void {
  * ```
  */
 export function usePress<R>(action: () => R | PromiseLike<R>, options: PressOptions<R> = {}): { props: PressProps; state: ActionFeedbackState<R> } {
-  const { enterKey = false, stopPropagation = false, onSettled, ...timing } = options;
+  const { enterKey = false, stopPropagation = false, onSettled, status: shared, ...timing } = options;
   const latest = React.useRef({ action, onSettled });
   latest.current = { action, onSettled };
-  const [state, setState] = React.useState<ActionFeedbackState<R>>({ status: 'idle', indicator: false });
+  const [ownState, setState] = React.useState<ActionFeedbackState<R>>(IDLE);
   const [pressed, setPressed] = React.useState(false);
   /** The last outcome shows until the next press starts. */
   const [outcomeShown, setOutcomeShown] = React.useState(false);
-  const feedbackRef = React.useRef<ActionFeedback<[], R> | null>(null);
-  if (feedbackRef.current === null) {
-    feedbackRef.current = createActionFeedback(() => latest.current.action(), {
+  const source = shared?.source;
+  const key = shared?.key;
+  // The shared state is read through React's own subscription, which survives a re-mount.
+  const subscribe = React.useCallback(
+    (listener: () => void) => (source ? source.subscribe(key!, listener) : noUnsubscribe),
+    [source, key],
+  );
+  // React wants the same object back while nothing changed; a source built over a store
+  // selector may return a fresh one on every `get`, which would loop.
+  const snapshot = React.useRef<ActionFeedbackState<R> | undefined>(undefined);
+  const read = () => {
+    const next = source?.get(key!) as ActionFeedbackState<R> | undefined;
+    if (!sameState(snapshot.current, next)) snapshot.current = next;
+    return snapshot.current;
+  };
+  const sharedState = React.useSyncExternalStore(subscribe, read, read);
+  const state = source ? sharedState ?? IDLE : ownState;
+  // One machine per element, and per shared key: it holds the guard and writes the source.
+  const machine = React.useRef<{ source?: OperationStatusSource; key?: string; feedback: ActionFeedback<[], R> } | null>(null);
+  if (machine.current === null || machine.current.source !== source || machine.current.key !== key) {
+    const created: ActionFeedback<[], R> = createActionFeedback(() => latest.current.action(), {
       ...timing,
+      ...(source
+        ? { shared: { key: key!, source: { get: source.get.bind(source), set: source.set.bind(source), subscribe: () => noUnsubscribe } } }
+        : {}),
       onChange: (s) => {
+        // A run of the key this element showed before is not this element's outcome.
+        if (machine.current?.feedback !== created) return;
         setState(s);
         if (s.status !== 'pending') {
           setPressed(false);
@@ -108,16 +143,23 @@ export function usePress<R>(action: () => R | PromiseLike<R>, options: PressOpti
         }
       },
     });
+    machine.current = { source, key, feedback: created };
   }
-  const feedback = feedbackRef.current;
+  const feedback = machine.current.feedback;
+  // A run that started elsewhere shows its outcome here too.
+  React.useEffect(() => {
+    if (source && (state.status === 'success' || state.status === 'error')) setOutcomeShown(true);
+  }, [source, state.status]);
 
   React.useEffect(() => {
     const untrack = trackForPageshow(feedback.reset);
     return () => {
       untrack();
-      feedback.dispose(); // safe to re-mount after: a held outcome is applied, the machine stays usable
+      // A shared machine holds no subscription, and its timers drive what every surface shows:
+      // disposing it mid-run would lose the busy indicator for all of them.
+      if (!source) feedback.dispose(); // safe to re-mount after: a held outcome is applied, the machine stays usable
     };
-  }, [feedback]);
+  }, [feedback, source]);
 
   // `closest` duck-typed, not `instanceof Element`, which fails across realms (a portal into an iframe).
   const owns = (e: React.SyntheticEvent) => {

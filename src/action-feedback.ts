@@ -6,7 +6,7 @@
  * `docs/adr/0001-feedback-principle.md`.
  */
 
-export { FEEDBACK_MS, feedbackFor, createActionFeedback, isCommandFailure } from '@zodal/ui';
+export { FEEDBACK_MS, feedbackFor, createActionFeedback, isCommandFailure, createOperationStatus, operationKey } from '@zodal/ui';
 export type {
   FeedbackLevel,
   ActionStatus,
@@ -14,4 +14,5 @@ export type {
   ActionFeedbackOptions,
   ActionFeedback,
   FeedbackClock,
+  OperationStatusSource,
 } from '@zodal/ui';
