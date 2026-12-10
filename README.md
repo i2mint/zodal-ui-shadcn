@@ -219,6 +219,8 @@ function LaunchTile({ app }: { app: { id: string; name: string } }) {
 }
 ```
 
+**One status for every surface.** Pass `operationStatus={source}` (`createOperationStatus()`) to `CollectionView`, `ListItem` or `GridCard`, and give the same source to whatever else runs the operation (a command palette, a hotkey): `createActionFeedback(run, { shared: { source, key: operationKey('archive', itemId) } })`. The button then shows that run as pending and ignores presses until it ends. For your own components, `usePress(action, { status: { source, key } })`.
+
 `createActionFeedback`, `FEEDBACK_MS` and `feedbackFor` are exported too. Why it is the default: i2mint/zodal `docs/adr/0001-feedback-principle.md`.
 
 ## Collection forms

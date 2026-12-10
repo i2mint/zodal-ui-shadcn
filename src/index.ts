@@ -57,8 +57,8 @@ export type { SliderScale, SliderTick } from './components/slider-scale.js';
 export { rangeSliderScale } from './renderers/filter-renderers.js';
 export { usePress, PressIndicator, PRESS_CLASS } from './press.js';
 export type { PressOptions, PressProps } from './press.js';
-export { FEEDBACK_MS, feedbackFor, createActionFeedback, isCommandFailure } from './action-feedback.js';
-export type { FeedbackLevel, ActionStatus, ActionFeedbackState, ActionFeedbackOptions, ActionFeedback, FeedbackClock } from './action-feedback.js';
+export { FEEDBACK_MS, feedbackFor, createActionFeedback, isCommandFailure, createOperationStatus, operationKey } from './action-feedback.js';
+export type { FeedbackLevel, ActionStatus, ActionFeedbackState, ActionFeedbackOptions, ActionFeedback, FeedbackClock, OperationStatusSource } from './action-feedback.js';
 export { ViewSwitcher, pickPresentation, CHIPS_MAX, MENU_MAX } from './renderers/view-switcher.js';
 export type { ViewSwitcherProps, SwitcherView, ViewPresentation } from './renderers/view-switcher.js';
 export {
