@@ -40,7 +40,10 @@ describe('media content cells', () => {
     second.pause = vi.fn();
     act(() => second.dispatchEvent(new Event('play', { bubbles: true })));
     expect(first.pause).toHaveBeenCalled();
-    expect(second.pause).not.toHaveBeenCalled(  it('a press on the player is not a press on the row around it', () => {
+    expect(second.pause).not.toHaveBeenCalled();
+  });
+
+  it('a press on the player is not a press on the row around it', () => {
     const open = vi.fn();
     const host = document.body.appendChild(document.createElement('div'));
     const Cell = contentCellRenderers[0]!.renderer;
