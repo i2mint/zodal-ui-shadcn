@@ -252,3 +252,15 @@ describe('shared operation status: awkward sources and keys', () => {
     expect(source.get('a')?.status).toBe('success');
   });
 });
+
+describe('shared operation status: a button that goes away mid-run', () => {
+  it('still turns the shared indicator on', () => {
+    vi.useFakeTimers();
+    const source = createOperationStatus();
+    const c = mount(h(GridCard, { item, config, onOperation: never, operationStatus: source }));
+    act(() => c.querySelector<HTMLButtonElement>('[data-operation="launch"]')!.click());
+    act(() => root!.render(h('div')));
+    act(() => void vi.advanceTimersByTime(FEEDBACK_MS.indicator + 1));
+    expect(source.get(operationKey('launch', 'a'))).toMatchObject({ status: 'pending', indicator: true });
+  });
+});

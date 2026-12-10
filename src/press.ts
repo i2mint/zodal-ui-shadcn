@@ -155,9 +155,11 @@ export function usePress<R>(action: () => R | PromiseLike<R>, options: PressOpti
     const untrack = trackForPageshow(feedback.reset);
     return () => {
       untrack();
-      feedback.dispose(); // safe to re-mount after: a held outcome is applied, the machine stays usable
+      // A shared machine holds no subscription, and its timers drive what every surface shows:
+      // disposing it mid-run would lose the busy indicator for all of them.
+      if (!source) feedback.dispose(); // safe to re-mount after: a held outcome is applied, the machine stays usable
     };
-  }, [feedback]);
+  }, [feedback, source]);
 
   // `closest` duck-typed, not `instanceof Element`, which fails across realms (a portal into an iframe).
   const owns = (e: React.SyntheticEvent) => {
