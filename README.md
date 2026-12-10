@@ -229,6 +229,10 @@ Resolve each `toFormConfig` field through `formFieldAffordance`, so a closed cho
 const Field = registry.resolve(formFieldAffordance(collection.fieldAffordances[config.name], config), { mode: 'form' });
 ```
 
+## Validation messages
+
+Every form renderer shows the `error` prop (`FieldRenderProps.error`): the control gets `aria-invalid` and `aria-describedby`, and the message is drawn under it (`role="alert"`). In `@zodal/ui-react`'s `SchemaForm`, pass `drawErrors={false}` so it is not drawn twice.
+
 ## Field input history
 
 A text or textarea field whose config has `history` (from the `history` affordance: `fields: { lyrics: { history: true } }`) shows a history button when the render context carries a store, `{ mode: 'form', history }`. The store is `createFieldHistory()` from `@zodal/store`, or anything of the `FieldHistoryStore` shape:
