@@ -63,7 +63,7 @@ export const PRESS_CLASS =
   'motion-reduce:transition-opacity motion-reduce:data-[pressed]:scale-100';
 
 /** Controls inside a pressable press themselves, not the pressable around them. */
-const OWN_PRESS = '[data-zodal-press], button, a[href], input, select, textarea, label, [contenteditable]';
+const OWN_PRESS = '[data-zodal-press], button, a[href], input, select, textarea, label, audio, video, [contenteditable]';
 
 /** Every mounted press's reset, for a back/forward-cache restore: one window listener, not one per row. */
 const resets = new Set<() => void>();

@@ -1,7 +1,8 @@
 /**
  * Content-aware renderers for bifurcated collections (React/shadcn).
  *
- * Cell: download link or image thumbnail
+ * Cell: image thumbnail, inline audio / video player, else a download link. For a richer
+ * player, register a renderer above `PRIORITY.LIBRARY` for those fields.
  * Form: file upload input with accept/maxSize
  */
 
@@ -11,6 +12,20 @@ import { PRIORITY } from '@zodal/ui';
 import type { RendererEntry } from '@zodal/ui';
 import type { CellProps, FormFieldProps } from '../types.js';
 import { errorAria, errorMessage } from '../field-error.js';
+
+/** `'audio'` or `'video'` for a playable MIME type, else `undefined`. */
+function mediaKind(mimeType: string | undefined): 'audio' | 'video' | undefined {
+  const type = mimeType?.split('/')[0];
+  return type === 'audio' || type === 'video' ? type : undefined;
+}
+
+/** One inline player at a time: starting one pauses the others in the same document. */
+function pauseOtherPlayers(event: { currentTarget: Element }): void {
+  const playing = event.currentTarget;
+  playing.ownerDocument.querySelectorAll<HTMLMediaElement>('[data-zodal-media]').forEach((other) => {
+    if (other !== playing && !other.paused) other.pause();
+  });
+}
 
 // ============================================================================
 // Cell Renderer: Content download/preview
@@ -34,6 +49,24 @@ function ContentCell({ value, config }: CellProps) {
           className: 'h-8 w-16 object-cover rounded',
         }),
       );
+    }
+
+    // Inline player for audio and video
+    const kind = mediaKind(ref.mimeType);
+    if (kind && ref.url) {
+      return React.createElement(kind, {
+        src: ref.url,
+        controls: true,
+        // Nothing is fetched until play: a table of fifty recordings costs no bandwidth.
+        preload: 'none',
+        'aria-label': config.header || ref.field,
+        'data-zodal-media': '',
+        className: kind === 'audio' ? 'h-8 w-56 max-w-full' : 'max-h-24 w-40 max-w-full rounded',
+        onPlay: pauseOtherPlayers,
+        // A row with its own click handler must not open when someone presses play.
+        onClick: (e: React.MouseEvent) => e.stopPropagation(),
+        ...(kind === 'video' ? { playsInline: true } : {}),
+      });
     }
 
     // Download link
