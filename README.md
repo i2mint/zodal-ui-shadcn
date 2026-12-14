@@ -305,18 +305,20 @@ Every renderer and primitive colours itself through the shadcn/ui theme tokens, 
 The two sliders draw with inline styles and read their own properties, with literal fallbacks that work with no theme at all: `--zodal-slider-ghost-ring`, `-outline`, `-fill` (the ghost marker, translucent white and black) and `--zodal-range-fill`, `-track`, `-thumb`, `-thumb-border`, `-tick`. On a shadcn theme for Tailwind v4, whose tokens are whole colours, point them at the tokens once:
 
 ```css
-:root {
+[data-slot="range-slider"] {
   --zodal-range-fill: var(--primary);
   --zodal-range-thumb-border: var(--primary);
   --zodal-range-thumb: var(--background);
-  --zodal-range-track: var(--muted);
+  --zodal-range-track: color-mix(in oklab, var(--muted-foreground) 30%, transparent);
   --zodal-range-tick: var(--muted-foreground);
 }
 ```
 
+(On the slider itself, not `:root`, so a theme set on a wrapper below the root reaches it too.)
+
 (A Tailwind v3 theme stores tokens as bare HSL numbers; there write `hsl(var(--primary))`.)
 
-Outside those fallbacks and black or white shadows, no palette colour (`text-blue-600`) and no literal colour appears in a class or a style: `tests/tokens.test.ts` fails on one, and checks this table names every token the classes read. `pnpm test:browser` renders the screens (collection views, selection, trash, sheets, content links and uploads, form fields with errors, tag chips and suggestions, grid cards) with Tailwind compiled for their classes under two token sets, in headless Chromium. It checks that every colour shown at rest (text, background, the four borders, outlines, checkboxes, the active view's pressed state) changes with the set and is one of its tokens, that every token the classes read is shown somewhere, and that every class on the page compiles. Hover and focus states, rings, field history and the sliders are not rendered, so they are covered only by the static test.
+Outside those fallbacks and black or white shadows, no palette colour (`text-blue-600`) and no literal colour appears in a class or a style: `tests/tokens.test.ts` fails on one, and checks this table names every token the classes read. `pnpm test:browser` renders the screens (collection views, selection, trash, sheets, content links and uploads, form fields with errors, tag chips and suggestions, grid cards) with Tailwind compiled for their classes under two token sets, in headless Chromium. It checks that every colour shown at rest (text, background, the four borders, outlines, checkboxes, the active view) changes with the set and is one of its tokens, that every token the classes read is shown somewhere, and that every class on the page compiles. Hover and focus states, rings, field history and the sliders are not rendered, so they are covered only by the static test.
 
 ## Customization
 

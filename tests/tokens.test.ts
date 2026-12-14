@@ -35,12 +35,12 @@ const DOCUMENTED = [
 /** A colour written out: hex, or a CSS colour function. */
 const LITERAL = /#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab|lab|lch|hwb|color|color-mix)\(/g;
 /** Style properties that take a colour (any `…Color` or `…Image` too), and the words their values may hold besides tokens. */
-const COLOUR_PROPS = /\b(color|background|border(?:Top|Right|Bottom|Left|Inline|Block)?(?:Start|End)?|outline|fill|stroke|textShadow|textDecoration|\w+Color|\w+Image)\s*:\s*(['"`])(.*?)\2/g;
+const COLOUR_PROPS = /\b(color|background|border(?:Top|Right|Bottom|Left|Inline|Block)?(?:Start|End)?|outline|fill|stroke|boxShadow|textShadow|textDecoration|\w+Color|\w+Image)\s*:\s*(['"`])(.*?)\2/g;
 /** A `boxShadow:` value up to the first comma outside quotes (a ternary of two shadows included). */
 const SHADOW = /boxShadow\s*:(?:[^,'"`]|'[^']*'|"[^"]*"|`[^`]*`)*/g;
 /** Black or white, any alpha: depth in a shadow, not a theme colour. */
-const DEPTH = /rgba?\(\s*(?:0[\s,]+0[\s,]+0|255[\s,]+255[\s,]+255)\b[^)]*\)|#(?:000|fff)(?:[0-9a-fA-F]{1,5})?\b/gi;
-const KEYWORDS = new Set(['transparent', 'currentcolor', 'inherit', 'initial', 'unset', 'none', 'solid', 'dashed', 'dotted', 'double', 'px', 'em', 'rem', 'underline', 'overline', 'auto']);
+const DEPTH = /rgba?\(\s*(?:0[\s,]+0[\s,]+0|255[\s,]+255[\s,]+255)\b[^)]*\)|#(?:000|fff)[0-9a-f]?\b|#(?:000000|ffffff)(?:[0-9a-f]{2})?\b/gi;
+const KEYWORDS = new Set(['transparent', 'currentcolor', 'inherit', 'initial', 'unset', 'none', 'solid', 'dashed', 'dotted', 'double', 'px', 'em', 'rem', 'underline', 'overline', 'auto', 'inset', 'url', 'line', 'through', 'wavy']);
 
 /** `text` without each `var(--zodal-<documented>, …)`, its fallback included (parentheses balanced). */
 function withoutDocumented(text: string): string {
@@ -73,13 +73,13 @@ describe('theme tokens', () => {
 
   it('no arbitrary colour in a class (`text-[red]`, `bg-[#fff]`)', () => {
     // An arbitrary value is a length, a calc or a token; anything else may be a colour.
-    const arbitrary = new RegExp(`\\b${UTILITY}-\\[(?!\\d[\\d.]*[a-z%]*\\]|calc\\(|var\\(--(?:${THEME_TOKENS.join('|')})\\)\\])[^\\]]*\\]`, 'g');
+    const arbitrary = new RegExp(`\\b${UTILITY}-\\[(?!\\.?\\d[\\d.]*[a-z%]*\\]|calc\\(|var\\(--(?:${THEME_TOKENS.join('|')})\\)\\])[^\\]]*\\]`, 'g');
     const found = sources.flatMap(({ file, text }) => [...text.matchAll(arbitrary)].map((m) => `${file}: ${m[0]}`));
     expect(found).toEqual([]);
   });
 
   it('no custom-property shorthand in a class (`bg-(--brand)`): name a token', () => {
-    const shorthand = new RegExp(`\\b${UTILITY}-\\(--`, 'g');
+    const shorthand = new RegExp(`\\b${UTILITY}-\\((?:[\\w-]+:)?--`, 'g');
     const found = sources.flatMap(({ file, text }) => [...text.matchAll(shorthand)].map((m) => `${file}: ${m[0]}`));
     expect(found).toEqual([]);
   });
@@ -98,7 +98,8 @@ describe('theme tokens', () => {
     const tokens = new RegExp(`var\\(--(?:${THEME_TOKENS.join('|')})\\)`, 'g');
     const found = sources.flatMap(({ file, text }) =>
       [...withoutDocumented(text).matchAll(COLOUR_PROPS)].flatMap((m) => {
-        const words = m[3]!.replace(tokens, '').replace(/\$\{[^}]*\}/g, '').match(/[a-z]+/gi) ?? [];
+        // A shadow may be black or white (depth); any other colour in it is a word left over.
+        const words = m[3]!.replace(DEPTH, '').replace(tokens, '').replace(/\$\{[^}]*\}/g, '').match(/[a-z]+/gi) ?? [];
         return words.filter((w) => !KEYWORDS.has(w.toLowerCase())).map((w) => `${file}: ${m[1]}: ${w}`);
       }));
     expect(found).toEqual([]);
@@ -116,11 +117,16 @@ describe('theme tokens', () => {
     const bare = (line: string) => line.replace(SHADOW, (shadow) => shadow.replace(DEPTH, ''));
     expect(bare("{ boxShadow: ok ? 'none' : '0 1px rgba(0,0,0,.3)', color: '#f00' }").match(LITERAL)).toEqual(['#f00']);
     expect(bare("{ boxShadow: '0 0 0 2px #2563eb' }").match(LITERAL)).toEqual(['#2563eb']);
+    for (const blue of ['#0000ff', '#000080', '#fff000', '#0001ab']) expect(bare(`{ boxShadow: '0 0 0 2px ${blue}' }`).match(LITERAL), blue).not.toBeNull();
+    for (const depth of ['#000', '#0008', '#ffffff', '#00000080']) expect(bare(`{ boxShadow: '0 1px ${depth}' }`).match(LITERAL), depth).toBeNull();
+    expect([..."{ boxShadow: '0 0 0 2px red' }".matchAll(COLOUR_PROPS)].map((m) => m[1])).toEqual(['boxShadow']);
+    expect(new RegExp(`\\b${UTILITY}-\\((?:[\\w-]+:)?--`).test('bg-(color:--brand)')).toBe(true);
+    expect(new RegExp(`\\b${UTILITY}-\\[(?!\\.?\\d[\\d.]*[a-z%]*\\])`).test('text-[.8rem]')).toBe(false);
     expect(withoutDocumented("x: 'var(--zodal-range-fill, \n#f00").match(LITERAL)).toEqual(['#f00']);
     const props = (line: string) => [...line.matchAll(COLOUR_PROPS)].map((m) => m[1]);
     expect(props("{ backgroundImage: 'linear-gradient(red, blue)', borderInlineStartColor: 'red', textDecoration: 'underline red' }"))
       .toEqual(['backgroundImage', 'borderInlineStartColor', 'textDecoration']);
-    expect(new RegExp(`\\b${UTILITY}-\\[(?!\\d[\\d.]*[a-z%]*\\])`).test('shadow-[0_0_0_2px_red]')).toBe(true);
+    expect(new RegExp(`\\b${UTILITY}-\\[(?!\\.?\\d[\\d.]*[a-z%]*\\])`).test('shadow-[0_0_0_2px_red]')).toBe(true);
   });
 
   it('the README lists every token the classes read', () => {
