@@ -34,12 +34,15 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { usePress, PRESS_CLASS } from '../press.js';
+import { isCommandFailure } from '../action-feedback.js';
 
 const h = React.createElement;
 
 /** How far (CSS px) the list stays from the viewport's edge, and from its button. */
 export const MENU_EDGE_PX = 8;
 const GAP_PX = 4;
+/** The least of the list kept on screen when its button is near (or past) the viewport's edge. */
+const MIN_VISIBLE_PX = 44;
 /** Default stacking order: the backdrop at this, the list one above (shadcn popovers use 50). */
 export const MENU_Z_INDEX = 50;
 
@@ -94,10 +97,10 @@ type Place = { top?: number; bottom?: number; right: number; maxHeight?: number 
 const entriesOf = (menu: HTMLElement | null): HTMLElement[] =>
   Array.from(menu?.querySelectorAll<HTMLElement>('[role=menuitem]:not([disabled])') ?? []);
 
-/** Arrow keys, Home and End move the focus through the entries (wrapping). */
+/** Arrow keys, Home and End move the focus through the entries (wrapping); a field inside keeps its own. */
 function moveFocus(e: React.KeyboardEvent<HTMLElement>) {
   const step = ({ ArrowDown: 1, ArrowUp: -1, Home: 0, End: 0 } as Record<string, number>)[e.key];
-  if (step === undefined) return;
+  if (step === undefined || (e.target as Element).getAttribute?.('role') !== 'menuitem') return;
   const all = entriesOf(e.currentTarget);
   if (!all.length) return;
   e.preventDefault();
@@ -145,8 +148,6 @@ export function RowMenu({
   const [running, setRunning] = React.useState<'idle' | 'pending' | 'error'>('idle');
   const button = React.useRef<HTMLButtonElement>(null);
   const menu = React.useRef<HTMLDivElement>(null);
-  const mounted = React.useRef(true);
-  React.useEffect(() => () => { mounted.current = false; }, []);
   /** Close, and give the focus back to the button when it was in the menu (or nowhere). */
   const close = React.useCallback(() => {
     const active = typeof document !== 'undefined' ? document.activeElement : null;
@@ -165,6 +166,7 @@ export function RowMenu({
     const trig = button.current;
     if (!open || !list || !trig) return;
     let side: 'below' | 'above' | null = null;
+    let last: Place | null = null;
     const place = () => {
       const r = trig.getBoundingClientRect();
       const box = list.getBoundingClientRect();
@@ -173,13 +175,16 @@ export function RowMenu({
       const right = Math.max(MENU_EDGE_PX, Math.min(vw - r.right, vw - MENU_EDGE_PX - box.width));
       const roomBelow = vh - MENU_EDGE_PX - (r.bottom + GAP_PX);
       const roomAbove = r.top - GAP_PX - MENU_EDGE_PX;
+      // Where it fits; when it fits on neither side, the roomier one, scrolling inside.
       side ??= height <= roomBelow || (height > roomAbove && roomBelow >= roomAbove) ? 'below' : 'above';
-      if (side === 'below') {
-        const top = Math.max(MENU_EDGE_PX, Math.min(r.bottom + GAP_PX, vh - MENU_EDGE_PX - height));
-        setAt({ top, right, maxHeight: vh - MENU_EDGE_PX - top });
-      } else {
-        setAt({ bottom: Math.max(MENU_EDGE_PX, vh - r.top + GAP_PX), right, maxHeight: Math.max(roomAbove, 0) || undefined });
-      }
+      // Against its button, but never so near an edge that less than an entry shows.
+      const clamp = (edge: number) => Math.max(MENU_EDGE_PX, Math.min(edge, vh - MENU_EDGE_PX - MIN_VISIBLE_PX));
+      const next: Place = side === 'below'
+        ? (({ top }) => ({ top, right, maxHeight: vh - MENU_EDGE_PX - top }))({ top: clamp(r.bottom + GAP_PX) })
+        : (({ bottom }) => ({ bottom, right, maxHeight: vh - MENU_EDGE_PX - bottom }))({ bottom: clamp(vh - r.top + GAP_PX) });
+      if (last && last.top === next.top && last.bottom === next.bottom && last.right === next.right && last.maxHeight === next.maxHeight) return;
+      last = next;
+      setAt(next);
     };
     place();
     window.addEventListener('resize', place);
@@ -210,7 +215,8 @@ export function RowMenu({
     if (!open) return;
     const esc = (e: KeyboardEvent) => {
       const target = e.target as Node | null;
-      if (e.key !== 'Escape' || e.defaultPrevented || (target !== document.body && target !== document.documentElement && target !== document)) return;
+      const nowhere = target === document.body || target === document.documentElement || target === document;
+      if (e.key !== 'Escape' || e.defaultPrevented || !(nowhere || target === button.current)) return;
       e.preventDefault();
       e.stopPropagation();
       close();
@@ -223,16 +229,23 @@ export function RowMenu({
     };
   }, [open, close, dismiss]);
 
-  /** Run a picked operation: the button shows it pending, and a rejection, until the next one. */
+  /** Run a picked operation: the button shows it pending, and a failure, until the next one. */
   const run = (op: RowMenuOperation) => {
     close();
-    const out = onRun?.(op) as unknown;
-    if (!out || typeof (out as PromiseLike<unknown>).then !== 'function') return;
+    let out: unknown;
+    try {
+      out = onRun?.(op);
+    } catch {
+      setRunning('error');
+      return;
+    }
+    const settle = (value: unknown) => setRunning(isCommandFailure(value) ? 'error' : 'idle');
+    if (!out || typeof (out as PromiseLike<unknown>).then !== 'function') {
+      settle(out);
+      return;
+    }
     setRunning('pending');
-    (out as PromiseLike<unknown>).then(
-      () => { if (mounted.current) setRunning('idle'); },
-      () => { if (mounted.current) setRunning('error'); },
-    );
+    (out as PromiseLike<unknown>).then(settle, () => setRunning('error'));
   };
   const pending = running === 'pending';
   const { props: press } = usePress(() => {
@@ -258,7 +271,8 @@ export function RowMenu({
   // A portal does not stop React's bubbling: presses in the menu are kept from the row around it
   // (its click, its long press, its select tap), and so are presses on the button.
   const stop = (e: React.SyntheticEvent) => e.stopPropagation();
-  const own = { onPointerDown: stop, onContextMenu: stop, onClick: stop };
+  // Keys and focus too: a row that opens on Enter or deletes on Delete must not see the menu's.
+  const own = { onPointerDown: stop, onContextMenu: stop, onClick: stop, onKeyDown: stop, onFocus: stop, onBlur: stop };
   /** The menu's keys: Escape closes it (unless a field inside took it first), arrows move. */
   const keys = (e: React.KeyboardEvent<HTMLElement>) => {
     if (e.key === 'Escape') {
@@ -324,15 +338,20 @@ export function NameInput({
 }: NameInputProps) {
   const [value, setValue] = React.useState(initial);
   const name = value.trim();
-  // One answer per draft: a repeated Enter (or Escape after Enter) before the host removes the
-  // field is ignored, and so is anything while a returned promise runs; typing makes a new draft.
-  const answered = React.useRef(false);
+  // Nothing while a returned promise runs; a name already kept is not kept again until it changes
+  // (a repeated Enter). Dropping is always possible otherwise (the host may keep the field open).
+  const pending = React.useRef(false);
+  const kept = React.useRef<string | null>(null);
   const answer = (result: string | null) => {
-    if (answered.current) return;
-    answered.current = true;
+    if (pending.current || (result !== null && kept.current === result)) return;
+    kept.current = result;
     const out = onDone(result) as unknown;
     if (out && typeof (out as PromiseLike<unknown>).then === 'function') {
-      (out as PromiseLike<unknown>).then(undefined, () => { answered.current = false; }); // a failed save can be tried again
+      pending.current = true;
+      (out as PromiseLike<unknown>).then(
+        () => { pending.current = false; },
+        () => { pending.current = false; kept.current = null; }, // a failed save can be tried again
+      );
     }
   };
   const keep = () => {
@@ -346,7 +365,7 @@ export function NameInput({
       autoFocus: true, value, maxLength, enterKeyHint: 'done', placeholder, 'aria-label': label,
       className: 'min-w-0 flex-1 rounded-md border bg-background px-2.5 py-1.5 text-base outline-none focus:ring-2 focus:ring-ring sm:text-sm',
       onFocus: (e: React.FocusEvent<HTMLInputElement>) => { if (initial) e.target.select(); }, // a rename starts with the old name selected
-      onChange: (e: React.ChangeEvent<HTMLInputElement>) => { answered.current = false; setValue(e.target.value); },
+      onChange: (e: React.ChangeEvent<HTMLInputElement>) => { kept.current = null; setValue(e.target.value); },
       onKeyDown: (e: React.KeyboardEvent<HTMLInputElement>) => {
         if (e.key === 'Escape') {
           e.preventDefault();

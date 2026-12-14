@@ -70,11 +70,11 @@ describe('RowMenu', () => {
     click(trigger);
     const items = Array.from(document.querySelectorAll('[role=menuitem]'));
     expect(document.activeElement).toBe(items[0]);
-    key(menu()!, 'ArrowDown');
+    key(document.activeElement!, 'ArrowDown');
     expect(document.activeElement).toBe(items[1]);
-    key(menu()!, 'End');
+    key(document.activeElement!, 'End');
     expect(document.activeElement).toBe(items[2]);
-    key(menu()!, 'ArrowDown');
+    key(document.activeElement!, 'ArrowDown');
     expect(document.activeElement).toBe(items[0]);
     key(document.activeElement!, 'Escape');
     expect(menu()).toBeNull();
@@ -88,7 +88,7 @@ describe('RowMenu', () => {
       h(RowMenu, { label: 'B', operations: ops, onRun: () => {} })));
     click(document.querySelector('[aria-label=A]'));
     expect(menu()!.getAttribute('aria-label')).toBe('A');
-    key(menu()!, 'ArrowDown');
+    key(document.activeElement!, 'ArrowDown');
     expect(document.activeElement!.textContent).toBe('Z');
     click(document.querySelector('[aria-label=B]'));
     expect(document.querySelectorAll('[role=menu]')).toHaveLength(1);
@@ -155,8 +155,9 @@ describe('RowMenu, review fixes', () => {
       viewport(360, 360);
       click(trigger);
       const style = (menu() as HTMLElement).style;
-      expect(style.top).toBe('8px'); // moved up to fit as much as it can
-      expect(style.maxHeight).toBe(`${360 - 8 - 8}px`);
+      // Fits on neither side: the roomier one (below: 162px against 138px above), scrolling inside.
+      expect(style.top).toBe('190px');
+      expect(style.maxHeight).toBe(`${360 - 8 - 190}px`);
       expect(style.right).toBe(`${360 - 8 - 224}px`); // its left edge at 8px, not off the screen
       expect(menu()!.className).toContain('overflow-y-auto');
       expect(menu()!.className).not.toContain('touch-none');
@@ -210,6 +211,62 @@ describe('RowMenu, review fixes', () => {
   });
 });
 
+describe('RowMenu, second review', () => {
+  it('under StrictMode, an operation that settles frees the button', async () => {
+    let finish!: () => void;
+    mount(h(React.StrictMode, null, h(RowMenu, { operations: ops, onRun: () => new Promise<void>((res) => { finish = res; }) })));
+    const trigger = document.querySelector('[data-role=more]') as HTMLElement;
+    click(trigger);
+    click(document.querySelector('[role=menuitem]'));
+    expect(trigger.hasAttribute('data-pending')).toBe(true);
+    await act(async () => { finish(); await Promise.resolve(); });
+    expect(trigger.hasAttribute('data-pending')).toBe(false);
+    click(trigger);
+    expect(menu()).not.toBeNull();
+  });
+
+  it("the menu's keys and focus never reach the row; a field inside keeps Home, End and the arrows", () => {
+    const row: string[] = [];
+    mount(h('div', { onKeyDown: (e: React.KeyboardEvent) => row.push(e.key), onFocus: () => row.push('focus') },
+      h(RowMenu, { children: () => [h(MenuItem, { key: 'a' }, 'A'), h('input', { key: 'f', 'aria-label': 'Field' })] })));
+    click(document.querySelector('[data-role=more]'));
+    row.length = 0;
+    const entry = document.querySelector('[role=menuitem]')!;
+    key(entry, 'Enter');
+    key(entry, 'Delete');
+    key(entry, 'ArrowDown');
+    expect(row).toEqual([]);
+    const field = document.querySelector('[role=menu] input') as HTMLInputElement;
+    act(() => { field.focus(); });
+    const home = new KeyboardEvent('keydown', { key: 'Home', bubbles: true, cancelable: true });
+    act(() => { field.dispatchEvent(home); });
+    expect(home.defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(field);
+  });
+
+  it('a throwing operation, or a command failure, marks the button', () => {
+    let mode: 'throw' | 'fail' = 'throw';
+    mount(h(RowMenu, { operations: ops, onRun: () => { if (mode === 'throw') throw new Error('no'); return { ok: false, error: { code: 'x', message: 'no' } }; } }));
+    const trigger = document.querySelector('[data-role=more]') as HTMLElement;
+    click(trigger);
+    click(document.querySelector('[role=menuitem]'));
+    expect(trigger.getAttribute('data-status')).toBe('error');
+    mode = 'fail';
+    click(trigger);
+    click(document.querySelector('[role=menuitem]'));
+    expect(trigger.getAttribute('data-status')).toBe('error');
+  });
+
+  it('Escape closes a menu with nothing to focus, from its button', () => {
+    mount(h(RowMenu, { children: () => h('p', null, 'Nothing to do') }));
+    const trigger = document.querySelector('[data-role=more]') as HTMLElement;
+    click(trigger);
+    act(() => { trigger.focus(); });
+    key(trigger, 'Escape');
+    expect(menu()).toBeNull();
+  });
+});
+
 describe('NameInput', () => {
   const setup = (props: Partial<React.ComponentProps<typeof NameInput>> = {}) => {
     const done: (string | null)[] = [];
@@ -238,16 +295,17 @@ describe('NameInput', () => {
     expect(cross.done).toEqual([null]);
   });
 
-  it('answers once per draft: a repeated Enter, or Escape after it, does nothing until the name changes', async () => {
+  it('keeps a name once: a repeated Enter does nothing until the name changes; dropping stays possible', async () => {
     const { c, input, type, done } = setup({ initial: 'Old' });
     const submit = () => act(() => { (c.querySelector('form') as HTMLFormElement).requestSubmit(); });
     submit();
     submit();
-    key(input, 'Escape');
     expect(done).toEqual(['Old']);
+    key(input, 'Escape'); // the host kept the field open (a name taken): it can still be dropped
+    expect(done).toEqual(['Old', null]);
     type('New');
     submit();
-    expect(done).toEqual(['Old', 'New']);
+    expect(done).toEqual(['Old', null, 'New']);
     // A save that fails can be tried again.
     act(() => root!.unmount());
     const tries: string[] = [];
