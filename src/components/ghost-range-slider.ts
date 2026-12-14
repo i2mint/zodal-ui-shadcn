@@ -31,8 +31,7 @@
  * right whatever the page direction. The touch target is 44px tall whatever the drawn thumb
  * size. Colours come from CSS custom properties (`--zodal-range-fill`, `--zodal-range-track`,
  * `--zodal-range-thumb`, `--zodal-range-thumb-border`, `--zodal-range-tick`) so a host restyles
- * it without selector fights; unset, they follow the theme tokens (`--primary`, `--background`,
- * `--muted-foreground`). Layout is inline so it works without the host's CSS.
+ * it without selector fights; layout is inline so it works without the host's CSS.
  */
 
 import React from 'react';
@@ -338,8 +337,7 @@ export function GhostRangeSlider({
     }
   };
 
-  // Each property falls back to a theme token, then to a literal for a page with no theme.
-  const fill = 'var(--zodal-range-fill, var(--primary, #2563eb))';
+  const fill = 'var(--zodal-range-fill, #2563eb)';
   const thumbStyle = (p: number, ghost = false): React.CSSProperties => ({
     position: 'absolute',
     top: '50%',
@@ -350,8 +348,8 @@ export function GhostRangeSlider({
     transform: 'translateY(-50%)',
     boxSizing: 'border-box',
     borderRadius: '9999px',
-    border: `2px solid ${ghost ? 'var(--zodal-range-thumb-border, var(--primary, #2563eb))' : fill}`,
-    background: 'var(--zodal-range-thumb, var(--background, #fff))',
+    border: `2px solid ${ghost ? 'var(--zodal-range-thumb-border, #2563eb)' : fill}`,
+    background: 'var(--zodal-range-thumb, #fff)',
     opacity: ghost ? 0.45 : 1,
     pointerEvents: 'none',
     boxShadow: ghost ? 'none' : '0 1px 3px rgba(0,0,0,.3)',
@@ -384,7 +382,7 @@ export function GhostRangeSlider({
         'data-slot': 'range-slider-track',
         style: {
           position: 'absolute', left: thumbSize / 2, right: thumbSize / 2, top: '50%', height: 4, marginTop: -2,
-          borderRadius: 2, background: 'var(--zodal-range-track, color-mix(in oklab, var(--muted-foreground, rgb(120,113,108)) 30%, transparent))',
+          borderRadius: 2, background: 'var(--zodal-range-track, rgba(120,113,108,.3))',
         },
       },
         h('div', {
@@ -430,7 +428,7 @@ export function GhostRangeSlider({
               title: t.percentile !== undefined ? `${t.percentile}th percentile` : undefined,
               style: {
                 position: 'absolute', top: 0, left: `${t.position * 100}%`, whiteSpace: 'nowrap',
-                fontSize: '0.75em', lineHeight: '18px', color: 'var(--zodal-range-tick, var(--muted-foreground, rgb(120,113,108)))',
+                fontSize: '0.75em', lineHeight: '18px', color: 'var(--zodal-range-tick, rgba(120,113,108,1))',
                 transform: edge === 'start' ? 'none' : edge === 'end' ? 'translateX(-100%)' : 'translateX(-50%)',
                 borderLeft: edge === 'mid' ? '1px solid currentColor' : undefined,
                 paddingLeft: edge === 'mid' ? 2 : undefined,

@@ -287,14 +287,14 @@ The `OptionsFormField` type is declared here structurally (`src/options-form-typ
 
 ## Theme tokens
 
-Every renderer and primitive colours itself through the shadcn/ui theme tokens, read by Tailwind utility classes (`bg-background`, `text-muted-foreground`, `border`, `rounded-md`...). Set them once, as a shadcn or tweakcn theme does, and everything here follows. The two sliders also read their own properties first (below), and the ghost slider's marker is drawn in translucent white and black, which no token names:
+Every renderer and primitive colours itself through the shadcn/ui theme tokens, read by Tailwind utility classes (`bg-background`, `text-muted-foreground`, `border`, `rounded-md`...). Set them once, as a shadcn or tweakcn theme does, and everything here follows, except the two sliders (see below the table):
 
 | Token | Used for |
 |---|---|
 | `--background`, `--foreground` | surfaces (bars, sheets, fields) and their text; the sheet's scrim is the foreground, dimmed |
 | `--muted`, `--muted-foreground` | quiet surfaces (the selection banner, the active view), secondary text, the sheet's grabber |
 | `--accent`, `--accent-foreground` | hover surfaces |
-| `--primary`, `--primary-foreground` | the main action, links to content, checkboxes (`accent-primary`), the active view, the "Modified" badge, the range slider's fill |
+| `--primary`, `--primary-foreground` | the main action, links to content, checkboxes (`accent-primary`), the active view, the "Modified" badge |
 | `--secondary`, `--secondary-foreground` | tag chips |
 | `--destructive` | errors (a field's message, a failed history load), and what removes something (a destructive operation, Delete permanently) |
 | `--popover`, `--popover-foreground` | menus and pop-ups (field history, tag suggestions) |
@@ -302,7 +302,21 @@ Every renderer and primitive colours itself through the shadcn/ui theme tokens, 
 | `--border`, `--input`, `--ring` | borders (shadcn's base layer makes `--border` the default), field borders, focus rings |
 | `--radius` | corner radius (through `rounded-*`) |
 
-No palette colour (`text-blue-600`) and no literal colour appears in a class or a style; `tests/tokens.test.ts` fails on one, and checks this table names every token the classes read. The two sliders keep their own documented properties (`--zodal-slider-ghost-ring`, `-outline`, `-fill`; `--zodal-range-fill`, `-track`, `-thumb`, `-thumb-border`, `-tick`), whose fallbacks are tokens where one fits. `pnpm test:browser` renders the screens (collection views, selection, trash, sheets, content links and uploads, form fields with errors, tag chips and suggestions, grid cards) with Tailwind compiled for their classes under two token sets, in headless Chromium. It checks that every colour shown at rest (text, background, the four borders, outlines, checkboxes) changes with the set and is one of its tokens, that every token the classes read is shown somewhere, and that every class on the page compiles. Hover, focus, pressed and ring states are not rendered, so they are covered only by the static test.
+The two sliders draw with inline styles and read their own properties, with literal fallbacks that work with no theme at all: `--zodal-slider-ghost-ring`, `-outline`, `-fill` (the ghost marker, translucent white and black) and `--zodal-range-fill`, `-track`, `-thumb`, `-thumb-border`, `-tick`. On a shadcn theme for Tailwind v4, whose tokens are whole colours, point them at the tokens once:
+
+```css
+:root {
+  --zodal-range-fill: var(--primary);
+  --zodal-range-thumb-border: var(--primary);
+  --zodal-range-thumb: var(--background);
+  --zodal-range-track: var(--muted);
+  --zodal-range-tick: var(--muted-foreground);
+}
+```
+
+(A Tailwind v3 theme stores tokens as bare HSL numbers; there write `hsl(var(--primary))`.)
+
+Outside those fallbacks and black or white shadows, no palette colour (`text-blue-600`) and no literal colour appears in a class or a style: `tests/tokens.test.ts` fails on one, and checks this table names every token the classes read. `pnpm test:browser` renders the screens (collection views, selection, trash, sheets, content links and uploads, form fields with errors, tag chips and suggestions, grid cards) with Tailwind compiled for their classes under two token sets, in headless Chromium. It checks that every colour shown at rest (text, background, the four borders, outlines, checkboxes, the active view's pressed state) changes with the set and is one of its tokens, that every token the classes read is shown somewhere, and that every class on the page compiles. Hover and focus states, rings, field history and the sliders are not rendered, so they are covered only by the static test.
 
 ## Customization
 

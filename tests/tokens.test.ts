@@ -34,11 +34,13 @@ const DOCUMENTED = [
 ];
 /** A colour written out: hex, or a CSS colour function. */
 const LITERAL = /#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab|lab|lch|hwb|color|color-mix)\(/g;
-/** Style properties that take a colour, and the words their values may hold besides tokens. */
-const COLOUR_PROPS = /\b(color|background|backgroundColor|border(?:Top|Right|Bottom|Left)?(?:Color)?|outline(?:Color)?|fill|stroke|accentColor|caretColor|textDecorationColor)\s*:\s*(['"`])(.*?)\2/g;
+/** Style properties that take a colour (any `…Color` or `…Image` too), and the words their values may hold besides tokens. */
+const COLOUR_PROPS = /\b(color|background|border(?:Top|Right|Bottom|Left|Inline|Block)?(?:Start|End)?|outline|fill|stroke|textShadow|textDecoration|\w+Color|\w+Image)\s*:\s*(['"`])(.*?)\2/g;
 /** A `boxShadow:` value up to the first comma outside quotes (a ternary of two shadows included). */
 const SHADOW = /boxShadow\s*:(?:[^,'"`]|'[^']*'|"[^"]*"|`[^`]*`)*/g;
-const KEYWORDS = new Set(['transparent', 'currentcolor', 'inherit', 'initial', 'unset', 'none', 'solid', 'dashed', 'dotted', 'double', 'px', 'em', 'rem']);
+/** Black or white, any alpha: depth in a shadow, not a theme colour. */
+const DEPTH = /rgba?\(\s*(?:0[\s,]+0[\s,]+0|255[\s,]+255[\s,]+255)\b[^)]*\)|#(?:000|fff)(?:[0-9a-fA-F]{1,5})?\b/gi;
+const KEYWORDS = new Set(['transparent', 'currentcolor', 'inherit', 'initial', 'unset', 'none', 'solid', 'dashed', 'dotted', 'double', 'px', 'em', 'rem', 'underline', 'overline', 'auto']);
 
 /** `text` without each `var(--zodal-<documented>, …)`, its fallback included (parentheses balanced). */
 function withoutDocumented(text: string): string {
@@ -49,11 +51,12 @@ function withoutDocumented(text: string): string {
     if (!DOCUMENTED.includes(m[1]!)) continue;
     let depth = 1;
     let j = m.index + 4;
-    while (j < text.length && depth > 0) {
+    while (j < text.length && depth > 0 && text[j + 1] !== '\n') {
       j += 1;
       if (text[j] === '(') depth += 1;
       else if (text[j] === ')') depth -= 1;
     }
+    if (depth > 0) continue; // unclosed on its line: leave it to be checked
     out += text.slice(i, m.index);
     i = j + 1;
     start.lastIndex = i;
@@ -70,8 +73,14 @@ describe('theme tokens', () => {
 
   it('no arbitrary colour in a class (`text-[red]`, `bg-[#fff]`)', () => {
     // An arbitrary value is a length, a calc or a token; anything else may be a colour.
-    const arbitrary = new RegExp(`\\b${UTILITY}-\\[(?!\\d|calc\\(|var\\(--(?:${THEME_TOKENS.join('|')})\\)\\])[^\\]]*\\]`, 'g');
+    const arbitrary = new RegExp(`\\b${UTILITY}-\\[(?!\\d[\\d.]*[a-z%]*\\]|calc\\(|var\\(--(?:${THEME_TOKENS.join('|')})\\)\\])[^\\]]*\\]`, 'g');
     const found = sources.flatMap(({ file, text }) => [...text.matchAll(arbitrary)].map((m) => `${file}: ${m[0]}`));
+    expect(found).toEqual([]);
+  });
+
+  it('no custom-property shorthand in a class (`bg-(--brand)`): name a token', () => {
+    const shorthand = new RegExp(`\\b${UTILITY}-\\(--`, 'g');
+    const found = sources.flatMap(({ file, text }) => [...text.matchAll(shorthand)].map((m) => `${file}: ${m[0]}`));
     expect(found).toEqual([]);
   });
 
@@ -79,7 +88,7 @@ describe('theme tokens', () => {
     const found = sources.flatMap(({ file, text }) =>
       withoutDocumented(text).split('\n').flatMap((line, i) => {
         // A shadow is depth, not a theme colour: only its own value is skipped.
-        const bare = line.replace(SHADOW, '');
+        const bare = line.replace(SHADOW, (shadow) => shadow.replace(DEPTH, ''));
         return [...bare.matchAll(LITERAL)].map((m) => `${file}: ${m[0]} in ${line.trim().slice(0, 80)}`);
       }));
     expect(found).toEqual([]);
@@ -104,7 +113,14 @@ describe('theme tokens', () => {
     expect(withoutDocumented("x: 'var(--zodal-new, #f00)'").match(LITERAL)).not.toBeNull();
     for (const c of ['oklab(', 'lab(', 'lch(', 'hwb(', 'color(', 'color-mix(']) expect(` ${c}1 2 3)`.match(LITERAL), c).not.toBeNull();
     expect([..."{ color: 'red' }".matchAll(COLOUR_PROPS)].length).toBe(1);
-    expect("{ boxShadow: ok ? 'none' : '0 1px rgba(0,0,0,.3)', color: '#f00' }".replace(SHADOW, '').match(LITERAL)).toEqual(['#f00']);
+    const bare = (line: string) => line.replace(SHADOW, (shadow) => shadow.replace(DEPTH, ''));
+    expect(bare("{ boxShadow: ok ? 'none' : '0 1px rgba(0,0,0,.3)', color: '#f00' }").match(LITERAL)).toEqual(['#f00']);
+    expect(bare("{ boxShadow: '0 0 0 2px #2563eb' }").match(LITERAL)).toEqual(['#2563eb']);
+    expect(withoutDocumented("x: 'var(--zodal-range-fill, \n#f00").match(LITERAL)).toEqual(['#f00']);
+    const props = (line: string) => [...line.matchAll(COLOUR_PROPS)].map((m) => m[1]);
+    expect(props("{ backgroundImage: 'linear-gradient(red, blue)', borderInlineStartColor: 'red', textDecoration: 'underline red' }"))
+      .toEqual(['backgroundImage', 'borderInlineStartColor', 'textDecoration']);
+    expect(new RegExp(`\\b${UTILITY}-\\[(?!\\d[\\d.]*[a-z%]*\\])`).test('shadow-[0_0_0_2px_red]')).toBe(true);
   });
 
   it('the README lists every token the classes read', () => {

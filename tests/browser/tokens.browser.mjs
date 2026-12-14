@@ -106,7 +106,9 @@ const uncompiled = () => {
   for (const sheet of document.styleSheets) walk(sheet.cssRules);
   const all = selectors.join('\n');
   const classes = [...new Set([...document.querySelectorAll('[class]')].flatMap((e) => [...e.classList]))];
-  return classes.filter((c) => !all.includes(`.${CSS.escape(c)}`));
+  // The whole class: `.text-primar` inside `.text-primary` is not a rule for `text-primar`.
+  const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return classes.filter((c) => !new RegExp(`\\.${escape(CSS.escape(c))}(?![\\w-]|\\\\)`).test(all));
 };
 
 try {
