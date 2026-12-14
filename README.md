@@ -287,22 +287,22 @@ The `OptionsFormField` type is declared here structurally (`src/options-form-typ
 
 ## Theme tokens
 
-Every renderer and primitive colours itself only through the shadcn/ui theme tokens, read by Tailwind utility classes (`bg-background`, `text-muted-foreground`, `border`, `rounded-md`...). Set them once, as a shadcn or tweakcn theme does, and everything here follows:
+Every renderer and primitive colours itself through the shadcn/ui theme tokens, read by Tailwind utility classes (`bg-background`, `text-muted-foreground`, `border`, `rounded-md`...). Set them once, as a shadcn or tweakcn theme does, and everything here follows. The two sliders also read their own properties first (below), and the ghost slider's marker is drawn in translucent white and black, which no token names:
 
 | Token | Used for |
 |---|---|
 | `--background`, `--foreground` | surfaces (bars, sheets, fields) and their text; the sheet's scrim is the foreground, dimmed |
 | `--muted`, `--muted-foreground` | quiet surfaces (the selection banner, the active view), secondary text, the sheet's grabber |
-| `--accent`, `--accent-foreground` | hover surfaces, the "Modified" badge |
-| `--primary`, `--primary-foreground` | the main action, links to content, checkboxes (`accent-primary`), the active view |
+| `--accent`, `--accent-foreground` | hover surfaces |
+| `--primary`, `--primary-foreground` | the main action, links to content, checkboxes (`accent-primary`), the active view, the "Modified" badge, the range slider's fill |
 | `--secondary`, `--secondary-foreground` | tag chips |
-| `--destructive` | what removes something (a destructive operation, Delete permanently) |
+| `--destructive` | errors (a field's message, a failed history load), and what removes something (a destructive operation, Delete permanently) |
 | `--popover`, `--popover-foreground` | menus and pop-ups (field history, tag suggestions) |
 | `--card`, `--card-foreground` | grid cards |
 | `--border`, `--input`, `--ring` | borders (shadcn's base layer makes `--border` the default), field borders, focus rings |
 | `--radius` | corner radius (through `rounded-*`) |
 
-No palette colour (`text-blue-600`) and no literal colour appears in a class or a style; `tests/tokens.test.ts` fails on one, and checks this table names every token the classes read. The two sliders keep their own documented properties (`--zodal-slider-*`, `--zodal-range-*`), with fallbacks. `pnpm test:browser` renders the collection screens with Tailwind compiled for their classes under two token sets, in headless Chromium, and checks that every colour shown (text, background, border, checkbox) changes with the set and is one of its tokens.
+No palette colour (`text-blue-600`) and no literal colour appears in a class or a style; `tests/tokens.test.ts` fails on one, and checks this table names every token the classes read. The two sliders keep their own documented properties (`--zodal-slider-ghost-ring`, `-outline`, `-fill`; `--zodal-range-fill`, `-track`, `-thumb`, `-thumb-border`, `-tick`), whose fallbacks are tokens where one fits. `pnpm test:browser` renders the screens (collection views, selection, trash, sheets, content links and uploads, form fields with errors, tag chips and suggestions, grid cards) with Tailwind compiled for their classes under two token sets, in headless Chromium. It checks that every colour shown at rest (text, background, the four borders, outlines, checkboxes) changes with the set and is one of its tokens, that every token the classes read is shown somewhere, and that every class on the page compiles. Hover, focus, pressed and ring states are not rendered, so they are covered only by the static test.
 
 ## Customization
 

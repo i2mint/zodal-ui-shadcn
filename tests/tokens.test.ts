@@ -3,7 +3,7 @@
  * shadcn/ui theme tokens, so a shadcn or tweakcn theme applies with no mapping, and the README
  * lists every token they read. A palette colour (`text-blue-600`, `bg-amber-100`) or a literal
  * colour in a class or a style fails here. The two sliders keep their own documented custom
- * properties (`--zodal-slider-*`, `--zodal-range-*`), whose literal fallbacks are allowed.
+ * properties (DOCUMENTED below), whose fallbacks may hold a literal.
  */
 import { describe, it, expect } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -23,8 +23,43 @@ export const THEME_TOKENS = [
   'popover-foreground', 'card-foreground', 'background', 'foreground', 'muted', 'accent', 'primary', 'secondary',
   'destructive', 'popover', 'card', 'border', 'input', 'ring',
 ];
-const PALETTE = 'red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|slate|gray|zinc|neutral|stone|black|white';
-const UTILITY = '(?:bg|text|border|ring|fill|stroke|outline|divide|accent|caret|decoration|placeholder|from|to|via|shadow)';
+/** Tailwind's palettes (v4.3 added mauve, olive, mist and taupe) and its named colours. */
+const PALETTE = 'red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|slate|gray|zinc|neutral|stone|mauve|olive|mist|taupe|black|white';
+/** The utilities that take a colour, the one-sided borders and the inset ones included. */
+const UTILITY = '(?:bg|text|border(?:-[xytrblse])?|ring(?:-offset)?|inset-ring|inset-shadow|fill|stroke|outline|divide|accent|caret|decoration|placeholder|from|to|via|shadow)';
+/** The custom properties the sliders read before the tokens (documented in the README). */
+const DOCUMENTED = [
+  'slider-ghost-ring', 'slider-ghost-outline', 'slider-ghost-fill',
+  'range-fill', 'range-track', 'range-thumb', 'range-thumb-border', 'range-tick',
+];
+/** A colour written out: hex, or a CSS colour function. */
+const LITERAL = /#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab|lab|lch|hwb|color|color-mix)\(/g;
+/** Style properties that take a colour, and the words their values may hold besides tokens. */
+const COLOUR_PROPS = /\b(color|background|backgroundColor|border(?:Top|Right|Bottom|Left)?(?:Color)?|outline(?:Color)?|fill|stroke|accentColor|caretColor|textDecorationColor)\s*:\s*(['"`])(.*?)\2/g;
+/** A `boxShadow:` value up to the first comma outside quotes (a ternary of two shadows included). */
+const SHADOW = /boxShadow\s*:(?:[^,'"`]|'[^']*'|"[^"]*"|`[^`]*`)*/g;
+const KEYWORDS = new Set(['transparent', 'currentcolor', 'inherit', 'initial', 'unset', 'none', 'solid', 'dashed', 'dotted', 'double', 'px', 'em', 'rem']);
+
+/** `text` without each `var(--zodal-<documented>, …)`, its fallback included (parentheses balanced). */
+function withoutDocumented(text: string): string {
+  let out = '';
+  let i = 0;
+  const start = /var\(--zodal-([\w-]+)\s*,/g;
+  for (let m = start.exec(text); m; m = start.exec(text)) {
+    if (!DOCUMENTED.includes(m[1]!)) continue;
+    let depth = 1;
+    let j = m.index + 4;
+    while (j < text.length && depth > 0) {
+      j += 1;
+      if (text[j] === '(') depth += 1;
+      else if (text[j] === ')') depth -= 1;
+    }
+    out += text.slice(i, m.index);
+    i = j + 1;
+    start.lastIndex = i;
+  }
+  return out + text.slice(i);
+}
 
 describe('theme tokens', () => {
   it('no palette colour in a class', () => {
@@ -33,15 +68,43 @@ describe('theme tokens', () => {
     expect(found).toEqual([]);
   });
 
-  it('no literal colour in a style, except as the fallback of a documented --zodal-* property', () => {
-    const literal = /#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(|oklch\(/g;
+  it('no arbitrary colour in a class (`text-[red]`, `bg-[#fff]`)', () => {
+    // An arbitrary value is a length, a calc or a token; anything else may be a colour.
+    const arbitrary = new RegExp(`\\b${UTILITY}-\\[(?!\\d|calc\\(|var\\(--(?:${THEME_TOKENS.join('|')})\\)\\])[^\\]]*\\]`, 'g');
+    const found = sources.flatMap(({ file, text }) => [...text.matchAll(arbitrary)].map((m) => `${file}: ${m[0]}`));
+    expect(found).toEqual([]);
+  });
+
+  it('no literal colour in code, except in the fallback of a documented --zodal-* property', () => {
     const found = sources.flatMap(({ file, text }) =>
-      text.split('\n').flatMap((line, i) => {
-        if (/boxShadow/.test(line)) return []; // a shadow is depth, not a theme colour
-        const bare = line.replace(/var\(--zodal-[\w-]+,\s*(?:[^()]|\([^()]*\))*\)/g, ''); // fallbacks of documented properties
-        return [...bare.matchAll(literal)].map((m) => `${file}:${i + 1}: ${m[0]}`);
+      withoutDocumented(text).split('\n').flatMap((line, i) => {
+        // A shadow is depth, not a theme colour: only its own value is skipped.
+        const bare = line.replace(SHADOW, '');
+        return [...bare.matchAll(LITERAL)].map((m) => `${file}: ${m[0]} in ${line.trim().slice(0, 80)}`);
       }));
     expect(found).toEqual([]);
+  });
+
+  it('no named colour in a style (`color: \'red\'`)', () => {
+    const tokens = new RegExp(`var\\(--(?:${THEME_TOKENS.join('|')})\\)`, 'g');
+    const found = sources.flatMap(({ file, text }) =>
+      [...withoutDocumented(text).matchAll(COLOUR_PROPS)].flatMap((m) => {
+        const words = m[3]!.replace(tokens, '').replace(/\$\{[^}]*\}/g, '').match(/[a-z]+/gi) ?? [];
+        return words.filter((w) => !KEYWORDS.has(w.toLowerCase())).map((w) => `${file}: ${m[1]}: ${w}`);
+      }));
+    expect(found).toEqual([]);
+  });
+
+  it('the guard catches what it is for', () => {
+    const palette = new RegExp(`\\b${UTILITY}-(?:${PALETTE})(?:-\\d{2,3})?(?:/\\d+)?\\b`);
+    for (const c of ['text-mauve-500', 'bg-taupe-200', 'border-t-red-500', 'border-x-gray-200', 'ring-offset-white', 'bg-red-500/50']) {
+      expect(palette.test(c), c).toBe(true);
+    }
+    expect(withoutDocumented("x: 'var(--zodal-range-fill, var(--primary, #2563eb))'")).toBe("x: ''");
+    expect(withoutDocumented("x: 'var(--zodal-new, #f00)'").match(LITERAL)).not.toBeNull();
+    for (const c of ['oklab(', 'lab(', 'lch(', 'hwb(', 'color(', 'color-mix(']) expect(` ${c}1 2 3)`.match(LITERAL), c).not.toBeNull();
+    expect([..."{ color: 'red' }".matchAll(COLOUR_PROPS)].length).toBe(1);
+    expect("{ boxShadow: ok ? 'none' : '0 1px rgba(0,0,0,.3)', color: '#f00' }".replace(SHADOW, '').match(LITERAL)).toEqual(['#f00']);
   });
 
   it('the README lists every token the classes read', () => {
