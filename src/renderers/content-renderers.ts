@@ -77,7 +77,7 @@ function ContentCell({ value, config }: CellProps) {
         target: '_blank',
         rel: 'noopener noreferrer',
         download: ref.field,
-        className: 'text-sm text-blue-600 hover:underline',
+        className: 'text-sm text-primary underline underline-offset-4',
       }, `\u2913 Download${sizeStr}`);
     }
 
@@ -161,7 +161,7 @@ function FileUploadInput({ field, config, error }: FormFieldProps) {
           ? React.createElement('a', {
               href: ref.url,
               target: '_blank',
-              className: 'text-blue-600 hover:underline',
+              className: 'text-primary underline underline-offset-4',
             }, `Current: ${ref.field}${ref.size ? ` (${formatSize(ref.size)})` : ''}`)
           : `Current: ${ref.field}`,
       ),

@@ -285,6 +285,41 @@ A password input holds only what the person types, never the stored value, and c
 
 The `OptionsFormField` type is declared here structurally (`src/options-form-types.ts`), like `ViewConfig`, because the `@zodal/ui` on npm predates `toOptionsFormConfig`; any object of that shape works.
 
+## Theme tokens
+
+Every renderer and primitive colours itself through the shadcn/ui theme tokens, read by Tailwind utility classes (`bg-background`, `text-muted-foreground`, `border`, `rounded-md`...). Set them once, as a shadcn or tweakcn theme does, and everything here follows, except the two sliders (see below the table):
+
+| Token | Used for |
+|---|---|
+| `--background`, `--foreground` | surfaces (bars, sheets, fields) and their text; the sheet's scrim is the foreground, dimmed |
+| `--muted`, `--muted-foreground` | quiet surfaces (the selection banner, the active view), secondary text, the sheet's grabber |
+| `--accent`, `--accent-foreground` | hover surfaces |
+| `--primary`, `--primary-foreground` | the main action, links to content, checkboxes (`accent-primary`), the active view, the "Modified" badge |
+| `--secondary`, `--secondary-foreground` | tag chips |
+| `--destructive` | errors (a field's message, a failed history load), and what removes something (a destructive operation, Delete permanently) |
+| `--popover`, `--popover-foreground` | menus and pop-ups (field history, tag suggestions) |
+| `--card`, `--card-foreground` | grid cards |
+| `--border`, `--input`, `--ring` | borders (shadcn's base layer makes `--border` the default), field borders, focus rings |
+| `--radius` | corner radius (through `rounded-*`) |
+
+The two sliders draw with inline styles and read their own properties, with literal fallbacks that work with no theme at all: `--zodal-slider-ghost-ring`, `-outline`, `-fill` (the ghost marker, translucent white and black) and `--zodal-range-fill`, `-track`, `-thumb`, `-thumb-border`, `-tick`. On a shadcn theme for Tailwind v4, whose tokens are whole colours, point them at the tokens once:
+
+```css
+[data-slot="range-slider"] {
+  --zodal-range-fill: var(--primary);
+  --zodal-range-thumb-border: var(--primary);
+  --zodal-range-thumb: var(--background);
+  --zodal-range-track: color-mix(in oklab, var(--muted-foreground) 30%, transparent);
+  --zodal-range-tick: var(--muted-foreground);
+}
+```
+
+(On the slider itself, not `:root`, so a theme set on a wrapper below the root reaches it too.)
+
+(A Tailwind v3 theme stores tokens as bare HSL numbers; there write `hsl(var(--primary))`.)
+
+Outside those fallbacks and black or white shadows, no palette colour (`text-blue-600`) and no literal colour appears in a class or a style: `tests/tokens.test.ts` fails on one, and checks this table names every token the classes read. `pnpm test:browser` renders the screens (collection views, selection, trash, sheets, content links and uploads, form fields with errors, tag chips and suggestions, grid cards) with Tailwind compiled for their classes under two token sets, in headless Chromium. It checks that every colour shown at rest (text, background, the four borders, outlines, checkboxes, the active view) changes with the set and is one of its tokens, that every token the classes read is shown somewhere, and that every class on the page compiles. Hover and focus states, rings, field history and the sliders are not rendered, so they are covered only by the static test.
+
 ## Customization
 
 ### Override individual renderers
@@ -335,7 +370,7 @@ MIT
 
 The frame around a generated table or list, usable on its own: `IconButton` (a required `label` is the `aria-label`, the tooltip and, with `showLabel`, the visible text), `OperationBar` (first few operations as icon buttons, the rest in a "more" menu; honours an operation's `placement`), `SelectionBar` (replaces the bar while items are selected) and `Sheet` (bottom sheet on narrow widths, side panel on wide; closes on scrim tap, swipe, Escape). Pass `icons={(name) => node}` to draw an operation's declared `icon`; without it operations are drawn as their labels. A destructive operation is never an icon alone on the bar.
 
-They use only theme-token classes, so a shadcn / tweakcn theme applies unchanged: `background`, `foreground`, `muted`, `muted-foreground`, `accent`, `border`, `destructive`, `primary`, `radius`.
+They use only theme-token classes, so a shadcn / tweakcn theme applies unchanged (see [Theme tokens](#theme-tokens)).
 
 ### A row's "more" menu and a name typed in place
 

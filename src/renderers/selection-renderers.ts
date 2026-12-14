@@ -48,7 +48,7 @@ export function SelectAllCheckbox({ selectedShown, shown, onChange, label = 'Sel
   React.useEffect(() => { if (ref.current) ref.current.indeterminate = state === 'some'; }, [state]);
   return h('input', {
     ref, type: 'checkbox', 'aria-label': label, 'data-role': 'select-all', 'data-state': state,
-    checked: state === 'all', className: 'h-4 w-4', style: tap ? { width: 24, height: 24 } : undefined,
+    checked: state === 'all', className: 'h-4 w-4 accent-primary', style: tap ? { width: 24, height: 24 } : undefined,
     onChange: () => onChange(state !== 'all'),
   });
 }
@@ -65,7 +65,7 @@ export interface RowCheckboxProps {
 export function RowCheckbox({ id, checked, onChange, label = 'Select' }: RowCheckboxProps) {
   const tap = useTap();
   return h('input', {
-    type: 'checkbox', 'aria-label': label, 'data-role': 'select-row', checked, className: 'h-4 w-4', style: tap ? { width: 24, height: 24 } : undefined,
+    type: 'checkbox', 'aria-label': label, 'data-role': 'select-row', checked, className: 'h-4 w-4 accent-primary', style: tap ? { width: 24, height: 24 } : undefined,
     onChange: () => undefined, // controlled: the click handler decides, since it knows shiftKey
     onClick: (e: React.MouseEvent) => onChange(id, !checked, { range: e.shiftKey }),
   });
@@ -145,7 +145,7 @@ export function SelectionBanner(p: SelectionBannerProps) {
   const offer = !p.allMatching && p.selectedShown >= p.shown && p.totalMatching > p.shown;
   return h('div', { role: 'status', 'aria-live': 'polite', 'data-zodal-selection-banner': '', className: 'flex flex-wrap items-center gap-2 rounded bg-muted px-3 py-2 text-sm' },
     h('span', { 'data-role': 'text' }, selectionBannerText(p)),
-    p.countChanged ? h('span', { 'data-role': 'count-changed', className: 'text-amber-800' }, 'The number of matches has changed.') : null,
+    p.countChanged ? h('span', { 'data-role': 'count-changed', className: 'font-medium text-foreground' }, 'The number of matches has changed.') : null,
     offer ? h(BannerButton, { label: `Select all ${p.totalMatching} matching`, run: p.onSelectAllMatching, role: 'select-all-matching' }) : null,
     h(BannerButton, { label: 'Clear', run: p.onClear, role: 'clear' }));
 }

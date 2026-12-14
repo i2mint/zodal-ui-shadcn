@@ -114,7 +114,7 @@ export function ViewSwitcher(props: ViewSwitcherProps) {
   const canSave = modified && onSave && active?.scope !== 'system';
   return h('div', { 'data-zodal-view-switcher': '', 'data-presentation': presentation, className: 'flex flex-wrap items-center gap-2' },
     body,
-    modified ? h('span', { 'data-role': 'modified', className: 'rounded bg-amber-100 px-2 py-0.5 text-xs text-amber-900' }, 'Modified') : null,
+    modified ? h('span', { 'data-role': 'modified', className: 'rounded border border-primary px-2 py-0.5 text-xs font-medium text-primary' }, 'Modified') : null,
     canSave ? h(PressButton, { label: 'Save', run: onSave!, role: 'save' }) : null,
     modified && onSaveAs ? h(PressButton, { label: 'Save as…', run: onSaveAs, role: 'save-as' }) : null,
     modified && onRevert ? h(PressButton, { label: 'Revert', run: onRevert, role: 'revert' }) : null);
