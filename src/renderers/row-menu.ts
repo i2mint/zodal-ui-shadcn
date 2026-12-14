@@ -78,9 +78,10 @@ export interface MenuItemProps {
 /** One entry of a {@link RowMenu} (a `menuitem` button, with press feedback and a double-tap guard). */
 export function MenuItem({ children, onSelect, variant = 'default', disabled, description, icon }: MenuItemProps) {
   const { props: press } = usePress(() => (disabled ? undefined : onSelect?.()));
-  const tone = variant === 'destructive' ? 'text-destructive hover:bg-destructive/10 focus:bg-destructive/10' : 'hover:bg-accent focus:bg-accent';
+  // focus-visible: the first entry gets the focus on opening, which a tap should not show as chosen.
+  const tone = variant === 'destructive' ? 'text-destructive hover:bg-destructive/10 focus-visible:bg-destructive/10' : 'hover:bg-accent focus-visible:bg-accent';
   return h('button', {
-    ...press, type: 'button', role: 'menuitem', disabled, title: disabled ? description : undefined, 'aria-description': disabled ? description : undefined,
+    ...press, onPointerDown: disabled ? undefined : press.onPointerDown, type: 'button', role: 'menuitem', disabled, title: disabled ? description : undefined, 'aria-description': disabled ? description : undefined,
     'data-variant': variant,
     className: `${PRESS_CLASS} flex min-h-9 w-full shrink-0 items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm outline-none ${tone} disabled:opacity-50`,
   }, icon ?? null, children);
@@ -216,7 +217,10 @@ export function RowMenu({
     const esc = (e: KeyboardEvent) => {
       const target = e.target as Node | null;
       const nowhere = target === document.body || target === document.documentElement || target === document;
-      if (e.key !== 'Escape' || e.defaultPrevented || !(nowhere || target === button.current)) return;
+      // In the menu, taken here too (before a modal dialog's own capture listener would close the
+      // dialog), except in a field, whose Escape is its own.
+      const inMenu = !!menu.current?.contains(target) && !(target as Element).closest?.('input, textarea, select, [contenteditable]');
+      if (e.key !== 'Escape' || e.defaultPrevented || !(nowhere || inMenu || target === button.current)) return;
       e.preventDefault();
       e.stopPropagation();
       close();
@@ -272,7 +276,9 @@ export function RowMenu({
   // (its click, its long press, its select tap), and so are presses on the button.
   const stop = (e: React.SyntheticEvent) => e.stopPropagation();
   // Keys and focus too: a row that opens on Enter or deletes on Delete must not see the menu's.
-  const own = { onPointerDown: stop, onContextMenu: stop, onClick: stop, onKeyDown: stop, onFocus: stop, onBlur: stop };
+  // A key with a modifier still reaches the page (a command palette's Cmd+K).
+  const ownKey = (e: React.KeyboardEvent) => { if (!e.metaKey && !e.ctrlKey && !e.altKey) e.stopPropagation(); };
+  const own = { onPointerDown: stop, onContextMenu: stop, onClick: stop, onKeyDown: ownKey, onFocus: stop, onBlur: stop };
   /** The menu's keys: Escape closes it (unless a field inside took it first), arrows move. */
   const keys = (e: React.KeyboardEvent<HTMLElement>) => {
     if (e.key === 'Escape') {
@@ -280,6 +286,10 @@ export function RowMenu({
       e.preventDefault();
       e.stopPropagation(); // not the list's Escape too
       close();
+      return;
+    }
+    if (e.key === 'Tab') {
+      close(); // the focus goes back to the button, and the browser's Tab moves on from there
       return;
     }
     moveFocus(e);
@@ -297,16 +307,19 @@ export function RowMenu({
       'data-pending': pending ? '' : undefined, 'aria-busy': pending || undefined, 'aria-disabled': pending || undefined,
       'data-status': running === 'error' ? 'error' : undefined,
       className: `${PRESS_CLASS} inline-flex min-h-9 min-w-9 items-center justify-center rounded-md hover:bg-accent ${open ? 'bg-accent' : ''} ${className}`,
-      onPointerDown: (e: React.PointerEvent) => { e.stopPropagation(); press.onPointerDown(e); }, // not the row's long press
+      onPointerDown: (e: React.PointerEvent) => { e.stopPropagation(); if (!pending) press.onPointerDown(e); }, // not the row's long press
       onContextMenu: stop,
+      // Its keys are not the row's (Enter opens this menu, not the row; Delete is not the row's
+      // delete); Escape and Tab go on as usual, and so does a key with a modifier.
+      onKeyDown: (e: React.KeyboardEvent) => { if (e.key !== 'Escape' && e.key !== 'Tab') ownKey(e); },
     }, trigger),
     open && host ? createPortal(
       h('div', own,
-        h('div', { 'aria-hidden': true, 'data-role': 'menu-backdrop', onClick: close, className: 'fixed inset-0 touch-none overscroll-contain', style: { zIndex } }),
+        h('div', { 'aria-hidden': true, 'data-role': 'menu-backdrop', onClick: close, className: 'fixed inset-0 touch-none overscroll-contain', style: { zIndex, pointerEvents: 'auto' } }),
         h('div', {
           ref: menu, role: 'menu', 'aria-label': label, onKeyDown: keys, onBlur: leave,
           className: 'fixed flex w-56 flex-col overflow-y-auto overscroll-contain rounded-md border bg-popover p-1 text-popover-foreground shadow-md',
-          style: { ...at, zIndex: zIndex + 1 },
+          style: { ...at, zIndex: zIndex + 1, pointerEvents: 'auto' }, // a modal dialog sets body{pointer-events:none}
         }, entries())),
       host) : null);
 }
@@ -345,11 +358,18 @@ export function NameInput({
   const answer = (result: string | null) => {
     if (pending.current || (result !== null && kept.current === result)) return;
     kept.current = result;
-    const out = onDone(result) as unknown;
+    let out: unknown;
+    try {
+      out = onDone(result);
+    } catch (error) {
+      kept.current = null; // not kept: the same name can be tried again
+      throw error;
+    }
+    if (isCommandFailure(out)) kept.current = null;
     if (out && typeof (out as PromiseLike<unknown>).then === 'function') {
       pending.current = true;
       (out as PromiseLike<unknown>).then(
-        () => { pending.current = false; },
+        (value) => { pending.current = false; if (isCommandFailure(value)) kept.current = null; },
         () => { pending.current = false; kept.current = null; }, // a failed save can be tried again
       );
     }

@@ -267,6 +267,63 @@ describe('RowMenu, second review', () => {
   });
 });
 
+describe('RowMenu, third review', () => {
+  it('inside a modal dialog (body pointer-events none): takes presses, and its Escape is taken before the dialog sees it', () => {
+    const dialogEscapes: string[] = [];
+    const listen = (e: KeyboardEvent) => { if (e.key === 'Escape') dialogEscapes.push('dialog'); };
+    document.addEventListener('keydown', listen, true); // as Radix listens
+    try {
+      mount(h(RowMenu, { operations: ops, onRun: () => {} }));
+      click(document.querySelector('[data-role=more]'));
+      expect((menu() as HTMLElement).style.pointerEvents).toBe('auto');
+      expect((document.querySelector('[data-role=menu-backdrop]') as HTMLElement).style.pointerEvents).toBe('auto');
+      key(document.activeElement!, 'Escape');
+      expect(menu()).toBeNull();
+      expect(dialogEscapes).toEqual([]);
+    } finally {
+      document.removeEventListener('keydown', listen, true);
+    }
+  });
+
+  it("a key with a modifier reaches the page; the button's own keys do not reach the row", () => {
+    const page: string[] = [];
+    const row: string[] = [];
+    const onPage = (e: KeyboardEvent) => page.push(e.key);
+    document.addEventListener('keydown', onPage);
+    try {
+      mount(h('div', { onKeyDown: (e: React.KeyboardEvent) => row.push(e.key) }, h(RowMenu, { operations: ops, onRun: () => {} })));
+      const trigger = document.querySelector('[data-role=more]') as HTMLElement;
+      key(trigger, 'Delete');
+      key(trigger, 'Enter');
+      expect(row).toEqual([]);
+      click(trigger);
+      key(document.activeElement!, 'k', { metaKey: true });
+      expect(page).toContain('k');
+    } finally {
+      document.removeEventListener('keydown', onPage);
+    }
+  });
+
+  it('Tab out of the menu closes it and leaves the focus on its button for the browser to move on', () => {
+    mount(h(RowMenu, { operations: ops, onRun: () => {} }));
+    const trigger = document.querySelector('[data-role=more]') as HTMLElement;
+    click(trigger);
+    const tab = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
+    act(() => { document.activeElement!.dispatchEvent(tab); });
+    expect(menu()).toBeNull();
+    expect(tab.defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it('a disabled entry shows no press', () => {
+    mount(h(RowMenu, { children: () => h(MenuItem, { disabled: true }, 'Off') }));
+    click(document.querySelector('[data-role=more]'));
+    const off = document.querySelector('[role=menuitem]')!;
+    act(() => { off.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0 })); });
+    expect(off.hasAttribute('data-pressed')).toBe(false);
+  });
+});
+
 describe('NameInput', () => {
   const setup = (props: Partial<React.ComponentProps<typeof NameInput>> = {}) => {
     const done: (string | null)[] = [];
@@ -318,6 +375,15 @@ describe('NameInput', () => {
     fail = false;
     form();
     expect(tries).toEqual(['A', 'A']);
+  });
+
+  it('a save refused at once (a command failure) can be tried again with the same name', () => {
+    const tries: string[] = [];
+    const c = mount(h(NameInput, { label: 'Name', initial: 'Taken', onDone: (n) => { tries.push(String(n)); return { ok: false, error: { code: 'taken', message: 'taken' } }; } }));
+    const submit = () => act(() => { (c.querySelector('form') as HTMLFormElement).requestSubmit(); });
+    submit();
+    submit();
+    expect(tries).toEqual(['Taken', 'Taken']);
   });
 
   it('an empty name is not kept unless allowed; leaving the field saves nothing', () => {
