@@ -336,3 +336,17 @@ MIT
 The frame around a generated table or list, usable on its own: `IconButton` (a required `label` is the `aria-label`, the tooltip and, with `showLabel`, the visible text), `OperationBar` (first few operations as icon buttons, the rest in a "more" menu; honours an operation's `placement`), `SelectionBar` (replaces the bar while items are selected) and `Sheet` (bottom sheet on narrow widths, side panel on wide; closes on scrim tap, swipe, Escape). Pass `icons={(name) => node}` to draw an operation's declared `icon`; without it operations are drawn as their labels. A destructive operation is never an icon alone on the bar.
 
 They use only theme-token classes, so a shadcn / tweakcn theme applies unchanged: `background`, `foreground`, `muted`, `muted-foreground`, `accent`, `border`, `destructive`, `primary`, `radius`.
+
+### A row's "more" menu and a name typed in place
+
+`RowMenu` is the ⋯ button of one item and its list of operations. Give it the collection's item operations (`operations={view.operations.item}`, `onRun`) or your own entries (`children={(close) => ...}` with `MenuItem` and `MenuSeparator`). What removes something (`variant: 'destructive'`) goes last, after a separator, in the destructive colour, never beside the item's primary action. The list is mounted in a portal and fixed to the viewport, so a scrolling list or a `backdrop-filter` ancestor cannot clip it (`zIndex` puts it above your fixed bars, default 50); a press outside closes it and does nothing else; scrolling never closes it; Escape closes it, returns the focus to the button and is not seen by the list behind (which would clear its selection); it opens above the button when there is no room below and keeps that side while open; one menu is open at a time; the arrow keys, Home and End move through the entries.
+
+```tsx
+<RowMenu label={`More for ${song.title}`} operations={view.operations.item} onRun={(op) => run(op, song)} icons={icon} />
+```
+
+`NameInput` is a name typed in place, to create or rename: Enter or the check keeps it (trimmed), Escape or the cross drops it (`onDone(null)`; a phone has no Escape key), leaving the field saves nothing, an input method's Enter is not "save", and `allowEmpty` lets an emptied field mean "back to the item's own name" (`onDone('')`).
+
+```tsx
+{renaming ? <NameInput label="Song name" initial={song.title} onDone={(name) => { setRenaming(false); if (name !== null) rename(song, name); }} /> : song.title}
+```

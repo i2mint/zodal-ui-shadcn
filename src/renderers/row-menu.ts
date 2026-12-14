@@ -1,0 +1,290 @@
+/**
+ * A row's "more" menu and a name typed in place (i2mint/zodal#163): the two small things every
+ * app that lists items writes for itself, and gets wrong in the same ways.
+ *
+ * {@link RowMenu}: the ⋯ button and the list of what can be done with one item.
+ * - The list is mounted in a portal and fixed to the viewport, so a scrolling list or an ancestor
+ *   with `backdrop-filter` (which confines `position: fixed`) never clips it; `zIndex` puts it
+ *   above the host's fixed bars.
+ * - It sits on a transparent full-screen backdrop: a press outside closes it and does nothing
+ *   else, and a finger sliding over the backdrop cannot scroll the page behind. Scrolling never
+ *   closes it.
+ * - Escape closes it and gives the focus back to the button. The menu takes that Escape first (in
+ *   the capture phase), so a list's own Escape (clear the selection) does not also run.
+ * - It opens below the button, or above when there is no room; the side is chosen once per
+ *   opening and kept while the list changes size (a sub-list), and the place is measured again.
+ * - One menu is open at a time; opening one closes the other.
+ * - `role="menu"` with `role="menuitem"` entries; the focus goes to the first entry, and the arrow
+ *   keys, Home and End move through them.
+ * - What removes something goes last, in the destructive colour, after a separator: never beside
+ *   the item's primary action ({@link groupMenuOperations}).
+ *
+ * {@link NameInput}: a name typed in place (create or rename). Enter or the check keeps it, Escape
+ * or the cross drops it (a phone has no Escape key), leaving the field saves nothing, an input
+ * method's Enter (picking a candidate) is not "save", and an emptied field can mean "back to the
+ * item's own name" (`allowEmpty`).
+ *
+ * Theme tokens only (`bg-popover`, `text-destructive`, `border`), no colours of their own.
+ */
+
+import React from 'react';
+import { createPortal } from 'react-dom';
+
+const h = React.createElement;
+
+/** How far (CSS px) the list stays from the viewport's edge, and from its button. */
+export const MENU_EDGE_PX = 8;
+const GAP_PX = 4;
+/** Default stacking order: the backdrop at this, the list one above (shadcn popovers use 50). */
+export const MENU_Z_INDEX = 50;
+
+/** One entry built from an operation (a structural subset of `ViewOperationConfig`). */
+export interface RowMenuOperation {
+  name: string;
+  label: string;
+  /** An icon name, drawn through the menu's `icons` resolver. */
+  icon?: string;
+  /** `'destructive'` puts it last, after a separator, in the destructive colour. */
+  variant?: string;
+  /** Shown but not pressable (with `disabledReason` as its description). */
+  disabled?: boolean;
+  disabledReason?: string;
+}
+
+/** The operations in menu order: the rest as given, then those that remove something. */
+export function groupMenuOperations<T extends Pick<RowMenuOperation, 'variant'>>(ops: readonly T[]): { main: T[]; danger: T[] } {
+  return { main: ops.filter((o) => o.variant !== 'destructive'), danger: ops.filter((o) => o.variant === 'destructive') };
+}
+
+export interface MenuItemProps {
+  children?: React.ReactNode;
+  onSelect?: () => unknown;
+  /** `'destructive'`: drawn in the destructive colour (put it last, after a {@link MenuSeparator}). */
+  variant?: 'default' | 'destructive';
+  disabled?: boolean;
+  /** Why it is disabled, read by assistive technology. */
+  description?: string;
+  icon?: React.ReactNode;
+}
+
+/** One entry of a {@link RowMenu} (a `menuitem` button). */
+export function MenuItem({ children, onSelect, variant = 'default', disabled, description, icon }: MenuItemProps) {
+  const tone = variant === 'destructive' ? 'text-destructive hover:bg-destructive/10 focus:bg-destructive/10' : 'hover:bg-accent focus:bg-accent';
+  return h('button', {
+    type: 'button', role: 'menuitem', disabled, title: disabled ? description : undefined, 'aria-description': disabled ? description : undefined,
+    'data-variant': variant, onClick: disabled ? undefined : () => void onSelect?.(),
+    className: `flex min-h-9 w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm outline-none ${tone} disabled:opacity-50`,
+  }, icon ?? null, children);
+}
+
+/** The space and hairline that set the removing entries apart from the rest. */
+export function MenuSeparator() {
+  return h('div', { role: 'separator', className: '-mx-1 my-1 h-px bg-border' });
+}
+
+type Place = { top?: number; bottom?: number; right: number };
+
+/** The entries a key can move to, in order. */
+const entriesOf = (menu: HTMLElement | null): HTMLElement[] =>
+  Array.from(menu?.querySelectorAll<HTMLElement>('[role=menuitem]:not([disabled])') ?? []);
+
+/** Arrow keys, Home and End move the focus through the entries (wrapping). */
+function moveFocus(e: React.KeyboardEvent<HTMLElement>) {
+  const step = ({ ArrowDown: 1, ArrowUp: -1, Home: 0, End: 0 } as Record<string, number>)[e.key];
+  if (step === undefined) return;
+  const all = entriesOf(e.currentTarget);
+  if (!all.length) return;
+  e.preventDefault();
+  const at = all.indexOf(document.activeElement as HTMLElement);
+  const next = e.key === 'Home' ? 0 : e.key === 'End' ? all.length - 1 : (at + step + all.length) % all.length;
+  all[next]!.focus();
+}
+
+/** The one menu open now: opening another closes it (a keyboard can reach a second button). */
+let closeOpenMenu: (() => void) | null = null;
+
+export interface RowMenuProps {
+  /** The button's accessible name: name the item ("More for hum.wav"). Default "More". */
+  label?: string;
+  /** The entries, given `close` to call once one is chosen. Or give `operations`. */
+  children?: (close: () => void) => React.ReactNode;
+  /** Entries from the collection's item operations; the destructive ones go last, after a separator. */
+  operations?: readonly RowMenuOperation[];
+  /** Run an operation picked from `operations` (the menu closes first). */
+  onRun?: (op: RowMenuOperation) => unknown;
+  /** Resolve an operation's `icon` name to a node. Default: no icons. */
+  icons?: (name: string) => React.ReactNode | undefined;
+  /** Called each time the menu opens (to reset what it shows). */
+  onOpen?: () => void;
+  /** The trigger's content. Default "⋯". */
+  trigger?: React.ReactNode;
+  /** Stacking order of the backdrop; the list is one above. Default {@link MENU_Z_INDEX}. */
+  zIndex?: number;
+  /** Where to mount the list. Default `document.body`. */
+  container?: HTMLElement;
+  /** Classes of the trigger button. */
+  className?: string;
+}
+
+/** A row's "more" menu: the ⋯ button and the list of what can be done with the item. */
+export function RowMenu({
+  label = 'More', children, operations, onRun, icons, onOpen, trigger = '⋯', zIndex = MENU_Z_INDEX, container, className = '',
+}: RowMenuProps) {
+  const [open, setOpen] = React.useState(false);
+  const [at, setAt] = React.useState<Place>({ right: 0 });
+  const button = React.useRef<HTMLButtonElement>(null);
+  const menu = React.useRef<HTMLDivElement>(null);
+  const close = React.useCallback(() => setOpen(false), []);
+
+  // Below the button; measured, above it when it would run off the bottom. The side is chosen
+  // once per opening; the place is measured again whenever the list changes size.
+  React.useLayoutEffect(() => {
+    const list = menu.current;
+    const trig = button.current;
+    if (!open || !list || !trig) return;
+    let side: 'below' | 'above' | null = null;
+    const place = () => {
+      const r = trig.getBoundingClientRect();
+      const height = list.getBoundingClientRect().height;
+      const right = Math.max(MENU_EDGE_PX, window.innerWidth - r.right);
+      const fitsBelow = r.bottom + GAP_PX + height <= window.innerHeight - MENU_EDGE_PX;
+      const fitsAbove = r.top - GAP_PX - height >= MENU_EDGE_PX;
+      side ??= fitsBelow || !fitsAbove ? 'below' : 'above';
+      setAt(side === 'below'
+        ? { top: Math.max(MENU_EDGE_PX, Math.min(r.bottom + GAP_PX, window.innerHeight - MENU_EDGE_PX - height)), right }
+        : { bottom: Math.max(MENU_EDGE_PX, window.innerHeight - r.top + GAP_PX), right });
+    };
+    place();
+    if (typeof ResizeObserver === 'undefined') return;
+    const watch = new ResizeObserver(place);
+    watch.observe(list);
+    return () => watch.disconnect();
+  }, [open]);
+
+  // Opened: any other menu closes, and the focus goes to the first entry (once per opening).
+  React.useEffect(() => {
+    if (!open) return;
+    closeOpenMenu?.();
+    closeOpenMenu = close;
+    entriesOf(menu.current)[0]?.focus({ preventScroll: true });
+    return () => {
+      if (closeOpenMenu === close) closeOpenMenu = null;
+    };
+  }, [open, close]);
+
+  // Escape is the menu's: taken in the capture phase, before a list's own Escape; leaving the page closes it.
+  React.useEffect(() => {
+    if (!open) return;
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      setOpen(false);
+      button.current?.focus();
+    };
+    window.addEventListener('keydown', esc, true);
+    window.addEventListener('pagehide', close);
+    return () => {
+      window.removeEventListener('keydown', esc, true);
+      window.removeEventListener('pagehide', close);
+    };
+  }, [open, close]);
+
+  const entries = (): React.ReactNode => {
+    if (children) return children(close);
+    const { main, danger } = groupMenuOperations(operations ?? []);
+    const item = (op: RowMenuOperation) => h(MenuItem, {
+      key: op.name, variant: op.variant === 'destructive' ? 'destructive' : 'default', disabled: op.disabled, description: op.disabledReason,
+      icon: op.icon ? icons?.(op.icon) : undefined,
+      onSelect: () => { close(); return onRun?.(op); },
+    }, op.label);
+    return [...main.map(item), main.length && danger.length ? h(MenuSeparator, { key: '\u0000separator' }) : null, ...danger.map(item)];
+  };
+
+  // A portal does not stop React's bubbling: presses in the menu are kept from the row around it
+  // (its click, its long press, its select tap).
+  const own = {
+    onPointerDown: (e: React.SyntheticEvent) => e.stopPropagation(),
+    onContextMenu: (e: React.SyntheticEvent) => e.stopPropagation(),
+    onClick: (e: React.SyntheticEvent) => e.stopPropagation(),
+  };
+  const host = container ?? (typeof document !== 'undefined' ? document.body : null);
+  return h('span', { className: 'relative inline-flex', 'data-zodal-row-menu': '' },
+    h('button', {
+      ref: button, type: 'button', 'aria-label': label, 'aria-haspopup': 'menu', 'aria-expanded': open, 'data-role': 'more',
+      className: `inline-flex min-h-9 min-w-9 items-center justify-center rounded-md hover:bg-accent ${open ? 'bg-accent' : ''} ${className}`,
+      onClick: (e: React.MouseEvent) => {
+        e.stopPropagation(); // the row's own click (open, select) is not this one
+        if (!open) onOpen?.();
+        setOpen((o) => !o);
+      },
+    }, trigger),
+    open && host ? createPortal(
+      h('div', own,
+        h('div', { 'aria-hidden': true, 'data-role': 'menu-backdrop', onClick: close, className: 'fixed inset-0 touch-none overscroll-contain', style: { zIndex } }),
+        h('div', {
+          ref: menu, role: 'menu', 'aria-label': label, onKeyDown: moveFocus,
+          className: 'fixed w-56 touch-none rounded-md border bg-popover p-1 text-popover-foreground shadow-md',
+          style: { ...at, zIndex: zIndex + 1 },
+        }, entries())),
+      host) : null);
+}
+
+export interface NameInputProps {
+  /** The field's accessible name ("Playlist name"). */
+  label: string;
+  /** The name kept (trimmed), or `null` when dropped. `''` only with `allowEmpty`. */
+  onDone: (name: string | null) => unknown;
+  /** The current name, for a rename (selected on focus). */
+  initial?: string;
+  placeholder?: string;
+  maxLength?: number;
+  /** An emptied field is an answer: back to the item's own name (say which in the placeholder). */
+  allowEmpty?: boolean;
+  /** The buttons' names. Defaults "Save name" and "Cancel". */
+  saveLabel?: string;
+  cancelLabel?: string;
+  /** The buttons' content. Defaults "✓" and "✕". */
+  saveIcon?: React.ReactNode;
+  cancelIcon?: React.ReactNode;
+  className?: string;
+}
+
+/** A name typed in place (create or rename): a draft until kept or dropped, never saved per keystroke. */
+export function NameInput({
+  label, onDone, initial = '', placeholder = 'Name', maxLength = 120, allowEmpty = false,
+  saveLabel = 'Save name', cancelLabel = 'Cancel', saveIcon = '✓', cancelIcon = '✕', className = 'flex items-center gap-1.5',
+}: NameInputProps) {
+  const [value, setValue] = React.useState(initial);
+  const name = value.trim();
+  const keep = () => {
+    if (name || allowEmpty) void onDone(name);
+  };
+  return h('form', {
+    className, 'data-zodal-name-input': '',
+    onSubmit: (e: React.FormEvent) => { e.preventDefault(); keep(); },
+  },
+    h('input', {
+      autoFocus: true, value, maxLength, enterKeyHint: 'done', placeholder, 'aria-label': label,
+      className: 'min-w-0 flex-1 rounded-md border bg-background px-2.5 py-1.5 text-base outline-none focus:ring-2 focus:ring-ring sm:text-sm',
+      onFocus: (e: React.FocusEvent<HTMLInputElement>) => { if (initial) e.target.select(); }, // a rename starts with the old name selected
+      onChange: (e: React.ChangeEvent<HTMLInputElement>) => setValue(e.target.value),
+      onKeyDown: (e: React.KeyboardEvent<HTMLInputElement>) => {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation(); // this Escape is the field's (a list keeps its selection, a sheet stays open)
+          void onDone(null);
+        } else if (e.key === 'Enter' && (e.nativeEvent.isComposing || e.keyCode === 229)) {
+          e.preventDefault(); // an input method's Enter picks its candidate: it is not "save"
+        }
+      },
+    }),
+    h('button', {
+      type: 'submit', 'aria-label': saveLabel, disabled: !name && !allowEmpty, 'data-role': 'save',
+      className: 'inline-flex min-h-9 min-w-9 items-center justify-center rounded-md bg-primary text-primary-foreground disabled:opacity-30',
+    }, saveIcon),
+    h('button', {
+      type: 'button', 'aria-label': cancelLabel, 'data-role': 'cancel', onClick: () => void onDone(null),
+      className: 'inline-flex min-h-9 min-w-9 items-center justify-center rounded-md hover:bg-accent',
+    }, cancelIcon));
+}
