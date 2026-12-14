@@ -116,6 +116,100 @@ describe('RowMenu', () => {
   });
 });
 
+describe('RowMenu, review fixes', () => {
+  const rect = (r: Partial<DOMRect>) => () => ({ top: 0, bottom: 0, left: 0, right: 0, width: 0, height: 0, x: 0, y: 0, toJSON: () => ({}), ...r }) as DOMRect;
+  const viewport = (w: number, hgt: number) => {
+    Object.defineProperty(window, 'innerHeight', { value: hgt, configurable: true });
+    Object.defineProperty(window, 'innerWidth', { value: w, configurable: true });
+  };
+
+  it('picking an entry or pressing the backdrop gives the focus back to the button', () => {
+    mount(h(RowMenu, { operations: ops, onRun: () => {} }));
+    const trigger = document.querySelector('[data-role=more]') as HTMLElement;
+    click(trigger);
+    click(document.querySelector('[role=menuitem]'));
+    expect(document.activeElement).toBe(trigger);
+    click(trigger);
+    (document.activeElement as HTMLElement).blur(); // a mouse press on the backdrop takes the focus away first
+    click(document.querySelector('[data-role=menu-backdrop]'));
+    expect(menu()).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it('an entry that moves the focus keeps it', () => {
+    const elsewhere = document.createElement('input');
+    document.body.appendChild(elsewhere);
+    mount(h(RowMenu, { children: (close: () => void) => h(MenuItem, { onSelect: () => { elsewhere.focus(); close(); } }, 'Rename') }));
+    click(document.querySelector('[data-role=more]'));
+    click(document.querySelector('[role=menuitem]'));
+    expect(document.activeElement).toBe(elsewhere);
+  });
+
+  it('a list taller than the room scrolls inside itself and stays on the screen, also near the left edge', () => {
+    mount(h(RowMenu, { operations: ops, onRun: () => {} }));
+    const trigger = document.querySelector('[data-role=more]') as HTMLElement;
+    trigger.getBoundingClientRect = rect({ top: 150, bottom: 186, right: 40 });
+    const proto = HTMLElement.prototype.getBoundingClientRect;
+    HTMLElement.prototype.getBoundingClientRect = rect({ height: 420, width: 224 });
+    try {
+      viewport(360, 360);
+      click(trigger);
+      const style = (menu() as HTMLElement).style;
+      expect(style.top).toBe('8px'); // moved up to fit as much as it can
+      expect(style.maxHeight).toBe(`${360 - 8 - 8}px`);
+      expect(style.right).toBe(`${360 - 8 - 224}px`); // its left edge at 8px, not off the screen
+      expect(menu()!.className).toContain('overflow-y-auto');
+      expect(menu()!.className).not.toContain('touch-none');
+    } finally {
+      HTMLElement.prototype.getBoundingClientRect = proto;
+    }
+  });
+
+  it('a field inside the menu keeps its own Escape', () => {
+    const done: (string | null)[] = [];
+    mount(h(RowMenu, { children: () => h(NameInput, { label: 'Name', onDone: (n) => { done.push(n); } }) }));
+    click(document.querySelector('[data-role=more]'));
+    key(document.querySelector('[role=menu] input')!, 'Escape');
+    expect(done).toEqual([null]);
+    expect(menu()).not.toBeNull(); // the field's Escape, not the menu's
+    key(menu()!, 'Escape');
+    expect(menu()).toBeNull();
+  });
+
+  it('a running operation keeps the button pending (no second run), and a failure marks it', async () => {
+    let finish!: (ok: boolean) => void;
+    const runs: string[] = [];
+    mount(h(RowMenu, { operations: ops, onRun: (op) => { runs.push(op.name); return new Promise<void>((res, rej) => { finish = (ok) => (ok ? res() : rej(new Error('no'))); }); } }));
+    const trigger = document.querySelector('[data-role=more]') as HTMLElement;
+    click(trigger);
+    click(document.querySelector('[role=menuitem]'));
+    expect(trigger.hasAttribute('data-pending')).toBe(true);
+    expect(trigger.getAttribute('aria-busy')).toBe('true');
+    click(trigger);
+    expect(menu()).toBeNull(); // not while it runs
+    await act(async () => { finish(false); await Promise.resolve(); });
+    expect(trigger.hasAttribute('data-pending')).toBe(false);
+    expect(trigger.getAttribute('data-status')).toBe('error');
+    click(trigger);
+    expect(menu()).not.toBeNull();
+    expect(trigger.hasAttribute('data-status')).toBe(false);
+    expect(runs).toEqual(['use']);
+  });
+
+  it("a press on the button never reaches the row (its long press), and Tab out of the menu closes it", () => {
+    const row: string[] = [];
+    const c = mount(h('div', { onPointerDown: () => row.push('down'), onContextMenu: () => row.push('menu') }, h(RowMenu, { operations: ops, onRun: () => {} }), h('button', { id: 'next' }, 'next')));
+    const trigger = c.querySelector('[data-role=more]')!;
+    act(() => { trigger.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0 })); });
+    act(() => { trigger.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true })); });
+    expect(row).toEqual([]);
+    click(trigger);
+    const first = document.querySelector('[role=menuitem]')!;
+    act(() => { first.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: c.querySelector('#next') })); });
+    expect(menu()).toBeNull();
+  });
+});
+
 describe('NameInput', () => {
   const setup = (props: Partial<React.ComponentProps<typeof NameInput>> = {}) => {
     const done: (string | null)[] = [];
@@ -134,9 +228,38 @@ describe('NameInput', () => {
     type('  Road trip  ');
     act(() => { (c.querySelector('form') as HTMLFormElement).requestSubmit(); });
     expect(done).toEqual(['Road trip']);
+    act(() => root!.unmount());
+    const esc = setup();
+    key(esc.input, 'Escape');
+    expect(esc.done).toEqual([null]);
+    act(() => root!.unmount());
+    const cross = setup();
+    click(cross.c.querySelector('[data-role=cancel]'));
+    expect(cross.done).toEqual([null]);
+  });
+
+  it('answers once per draft: a repeated Enter, or Escape after it, does nothing until the name changes', async () => {
+    const { c, input, type, done } = setup({ initial: 'Old' });
+    const submit = () => act(() => { (c.querySelector('form') as HTMLFormElement).requestSubmit(); });
+    submit();
+    submit();
     key(input, 'Escape');
-    click(c.querySelector('[data-role=cancel]'));
-    expect(done).toEqual(['Road trip', null, null]);
+    expect(done).toEqual(['Old']);
+    type('New');
+    submit();
+    expect(done).toEqual(['Old', 'New']);
+    // A save that fails can be tried again.
+    act(() => root!.unmount());
+    const tries: string[] = [];
+    let fail = true;
+    const again = mount(h(NameInput, { label: 'Name', initial: 'A', onDone: (n) => { tries.push(String(n)); return fail ? Promise.reject(new Error('no')) : undefined; } }));
+    const form = () => act(() => { (again.querySelector('form') as HTMLFormElement).requestSubmit(); });
+    form();
+    form(); // still running: ignored
+    await act(async () => { await Promise.resolve(); });
+    fail = false;
+    form();
+    expect(tries).toEqual(['A', 'A']);
   });
 
   it('an empty name is not kept unless allowed; leaving the field saves nothing', () => {
