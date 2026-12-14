@@ -181,6 +181,7 @@ function CheckboxInput({ field, config, error }: FormFieldProps) {
     React.createElement('label', null,
       React.createElement('input', {
         type: 'checkbox',
+        className: 'accent-primary',
         checked: Boolean(field.value),
         onChange: (e: any) => field.onChange(e.target.checked),
         disabled: config.disabled,

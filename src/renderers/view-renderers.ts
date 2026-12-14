@@ -227,7 +227,7 @@ function SelectBox({ item, config, selected = false, onSelect }: ItemViewProps) 
   if (!config.selection || !onSelect) return null;
   return h('input', {
     type: 'checkbox',
-    className: 'h-4 w-4',
+    className: 'h-4 w-4 accent-primary',
     checked: selected,
     'aria-label': `Select ${labelText(item, config)}`,
     onClick: (e: React.MouseEvent) => e.stopPropagation(),

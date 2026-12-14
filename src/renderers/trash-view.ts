@@ -74,7 +74,7 @@ export function TrashView(p: TrashViewProps) {
         const left = daysLeft(item[trashField], retentionDays, now);
         return h('li', { key: id, 'data-id': id, className: 'flex items-center gap-3 px-3 py-2', style: tap ? { minHeight: tap.minHeight } : undefined },
           h('input', {
-            type: 'checkbox', 'aria-label': `Select ${String(item[labelField] ?? id)}`, 'data-role': 'select-row', className: 'h-4 w-4', style: tap ? { width: 24, height: 24 } : undefined,
+            type: 'checkbox', 'aria-label': `Select ${String(item[labelField] ?? id)}`, 'data-role': 'select-row', className: 'h-4 w-4 accent-primary', style: tap ? { width: 24, height: 24 } : undefined,
             checked: chosen.includes(id),
             onChange: (e: React.ChangeEvent<HTMLInputElement>) => setSelected((s) => (e.target.checked ? [...s, id] : s.filter((x) => x !== id))),
           }),
