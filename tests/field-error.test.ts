@@ -60,7 +60,20 @@ describe('ids inside fieldsets (#50)', () => {
       }
       const message = host.querySelector('[data-role="field-error"]')!;
       expect(message.id.startsWith('p-'), entry.name).toBe(true);
+      const control = host.querySelector('[aria-invalid="true"]');
+      if (control) {
+        const ids = control.getAttribute('aria-describedby')!.split(' ');
+        expect(ids, entry.name).toContain(message.id);
+        for (const id of ids) expect(host.querySelector(`[id="${id}"]`), `${entry.name}: describedby ${id}`).not.toBeNull();
+      }
     }
+  });
+
+  it('a fieldset with an error of its own can take focus', () => {
+    const fieldset = optionsFormRenderers.find((e) => /fieldset/i.test(e.name!))!;
+    const host = document.createElement('div');
+    host.innerHTML = renderToStaticMarkup(React.createElement(fieldset.renderer as React.ComponentType<any>, { field: { value: {}, onChange: () => {} }, config: { name: 'pw', label: 'Passwords', fields: [] }, error: 'Passwords must match' }));
+    expect(host.querySelector('fieldset')!.getAttribute('tabindex')).toBe('-1');
   });
 
   it('two fieldsets with errors each point at their own message', () => {
@@ -76,10 +89,12 @@ describe('ids inside fieldsets (#50)', () => {
 
 describe('focusFirstInvalid', () => {
   it('focuses the first invalid control and returns it, or null', () => {
-    document.body.innerHTML = '<form><fieldset aria-invalid="true"></fieldset><input id="a"><input id="b" aria-invalid="true"><input id="c" aria-invalid="true"></form>';
+    document.body.innerHTML = '<form><fieldset aria-invalid="true"></fieldset><input id="a"><input id="d" disabled aria-invalid="true"><input id="b" aria-invalid="true"><input id="c" aria-invalid="true"></form>';
     const form = document.querySelector('form')!;
-    expect(focusFirstInvalid(form)?.id).toBe('b');
+    expect(focusFirstInvalid(form)?.id).toBe('b'); // a fieldset that cannot take focus, a disabled input: skipped
     expect(document.activeElement?.id).toBe('b');
+    document.body.innerHTML = '<form><fieldset id="f" tabindex="-1" aria-invalid="true"></fieldset><input id="b" aria-invalid="true"></form>';
+    expect(focusFirstInvalid(document.querySelector('form')!)?.id).toBe('f');
     document.body.innerHTML = '<form><input></form>';
     expect(focusFirstInvalid(document.querySelector('form')!)).toBeNull();
   });

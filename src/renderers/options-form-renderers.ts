@@ -60,7 +60,8 @@ function FieldsetInput({ field, config, registry, renderField, error, idPrefix }
   const own = React.useId().replace(/[^A-Za-z0-9_-]/g, '');
   const scope = idPrefix || `${own}-`;
   const fid = fieldId(config.name, scope); // its own message too: two fieldsets of one schema
-  return React.createElement('fieldset', { className: 'space-y-3 rounded-md border p-4', disabled: config.disabled, ...errorAria(fid, error) },
+  // An error on the fieldset itself (a cross-field rule) can take focus, so a failed submit reads it.
+  return React.createElement('fieldset', { className: 'space-y-3 rounded-md border p-4', disabled: config.disabled, ...errorAria(fid, error), ...(error ? { tabIndex: -1 } : {}) },
     React.createElement('legend', { className: 'px-1 text-sm font-medium' }, config.label),
     errorMessage(fid, error),
     config.helpText && React.createElement('p', { className: 'text-sm text-muted-foreground' }, config.helpText),

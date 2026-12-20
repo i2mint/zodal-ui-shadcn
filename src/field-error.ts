@@ -34,14 +34,18 @@ export function errorMessage(name: string, error: string | undefined): React.Rea
 }
 
 /**
- * Move focus to the first invalid control under `root` (a form), so its message is read: call it
- * when a submit fails. Field messages are not live regions (one announcement, not one per field).
+ * Move focus to the first invalid control under `root` (a form) that can take it, so its message
+ * is read: call it when a submit fails. A fieldset with an error of its own takes focus too. Field messages are not live regions (one announcement, not one per field).
  * Returns the control focused, or `null` when none is invalid.
  */
 export function focusFirstInvalid(root: ParentNode): HTMLElement | null {
-  const control = root.querySelector<HTMLElement>(
+  const candidates = root.querySelectorAll<HTMLElement>(
     'input[aria-invalid="true"], select[aria-invalid="true"], textarea[aria-invalid="true"], [tabindex][aria-invalid="true"]',
   );
-  control?.focus();
-  return control;
+  // The first that takes focus: a disabled or hidden control does not, and the next is tried.
+  for (const control of candidates) {
+    control.focus();
+    if (control.ownerDocument.activeElement === control) return control;
+  }
+  return null;
 }
