@@ -41,7 +41,6 @@ function FieldSlot({ draw, props }: { draw: (props: OptionsFieldProps) => React.
 
 /** A nested object: its fields inside a `<fieldset>`, each bound to its key of the value. */
 function FieldsetInput({ field, config, registry, renderField, error, idPrefix }: OptionsFieldProps) {
-  const fid = fieldId(config.name, idPrefix);
   // The running value, so edits to two children with no re-render in between both survive.
   // Written only by the children's onChange; a new value from outside (a reset, a load, the
   // echo of an edit) replaces it once that render commits.
@@ -60,6 +59,7 @@ function FieldsetInput({ field, config, registry, renderField, error, idPrefix }
   // schema on a page never share an id; a nested one passes on the prefix it was given.
   const own = React.useId().replace(/[^A-Za-z0-9_-]/g, '');
   const scope = idPrefix || `${own}-`;
+  const fid = fieldId(config.name, scope); // its own message too: two fieldsets of one schema
   return React.createElement('fieldset', { className: 'space-y-3 rounded-md border p-4', disabled: config.disabled, ...errorAria(fid, error) },
     React.createElement('legend', { className: 'px-1 text-sm font-medium' }, config.label),
     errorMessage(fid, error),

@@ -400,7 +400,7 @@ export function createTagInput(settings: Partial<TagSettings> = {}) {
       h(TagCombobox, {
         name: config.name,
         label: config.label,
-        inputId: config.name,
+        inputId: fid,
         describedBy: aria['aria-describedby'],
         invalid: aria['aria-invalid'],
         values: toValueList(field.value),

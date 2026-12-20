@@ -32,3 +32,16 @@ export function errorMessage(name: string, error: string | undefined): React.Rea
     ? React.createElement('p', { id: fieldErrorId(name), className: 'text-sm text-destructive', 'data-role': 'field-error' }, error)
     : null;
 }
+
+/**
+ * Move focus to the first invalid control under `root` (a form), so its message is read: call it
+ * when a submit fails. Field messages are not live regions (one announcement, not one per field).
+ * Returns the control focused, or `null` when none is invalid.
+ */
+export function focusFirstInvalid(root: ParentNode): HTMLElement | null {
+  const control = root.querySelector<HTMLElement>(
+    'input[aria-invalid="true"], select[aria-invalid="true"], textarea[aria-invalid="true"], [tabindex][aria-invalid="true"]',
+  );
+  control?.focus();
+  return control;
+}

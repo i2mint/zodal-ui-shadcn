@@ -233,7 +233,7 @@ const Field = registry.resolve(formFieldAffordance(collection.fieldAffordances[c
 
 ## Validation messages
 
-Every form renderer shows the `error` prop (`FieldRenderProps.error`): the control gets `aria-invalid` and `aria-describedby`, and the message is drawn under it. The message is not a live region: the control points at it, so it is read when the control is reached, and a form with several errors does not announce them all at once (move focus to the first invalid control on submit, or announce a summary). Inside a fieldset, field ids carry a prefix of that fieldset's own (`idPrefix`), so two forms of one schema on a page never share an id. In `@zodal/ui-react`'s `SchemaForm`, pass `drawErrors={false}` so it is not drawn twice.
+Every form renderer shows the `error` prop (`FieldRenderProps.error`): the control gets `aria-invalid` and `aria-describedby`, and the message is drawn under it. The message is not a live region: the control points at it, so it is read when the control is reached, and a form with several errors does not announce them all at once. On a failed submit, call `focusFirstInvalid(formElement)` so the first message is read. Inside a fieldset, field ids carry a prefix of that fieldset's own (`idPrefix`), so two fieldsets of one schema on a page never share an id; a host drawing two forms of one schema side by side passes each its own `idPrefix`. In `@zodal/ui-react`'s `SchemaForm`, pass `drawErrors={false}` so it is not drawn twice.
 
 ## Field input history
 

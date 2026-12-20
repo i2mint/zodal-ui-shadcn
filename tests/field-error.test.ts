@@ -2,7 +2,7 @@
 import { describe, it, expect } from 'vitest';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { formRenderers, contentFormRenderers, optionsFormRenderers } from '../src/index.js';
+import { formRenderers, contentFormRenderers, optionsFormRenderers, focusFirstInvalid } from '../src/index.js';
 
 const all = [...formRenderers, ...contentFormRenderers, ...optionsFormRenderers];
 const values: Record<string, unknown> = { NumberInput: 1, SliderInput: 1, DateInput: new Date(0), TagInput: ['a'], BigIntInput: 1n };
@@ -48,5 +48,39 @@ describe('ids inside fieldsets (#50)', () => {
     expect(inputs).toHaveLength(2);
     expect(inputs[0]!.id).not.toBe(inputs[1]!.id);
     for (const input of inputs) expect(host.querySelector(`label[for="${input.id}"]`)).not.toBeNull();
+  });
+
+  it('every form renderer under an idPrefix: its label points at its control, its control at its message', () => {
+    for (const entry of all) {
+      const host = document.createElement('div');
+      const p = { ...props(entry.name!.split(' ')[0]!, 'Too short'), idPrefix: 'p-' };
+      host.innerHTML = renderToStaticMarkup(React.createElement(entry.renderer as React.ComponentType<any>, p));
+      for (const label of host.querySelectorAll('label[for]')) {
+        expect(host.querySelector(`[id="${label.getAttribute('for')}"]`), `${entry.name}: label for=${label.getAttribute('for')}`).not.toBeNull();
+      }
+      const message = host.querySelector('[data-role="field-error"]')!;
+      expect(message.id.startsWith('p-'), entry.name).toBe(true);
+    }
+  });
+
+  it('two fieldsets with errors each point at their own message', () => {
+    const fieldset = optionsFormRenderers.find((e) => /fieldset/i.test(e.name!))!;
+    const config = { name: 'db', label: 'DB', fields: [] };
+    const one = () => React.createElement(fieldset.renderer as React.ComponentType<any>, { field: { value: {}, onChange: () => {} }, config, error: 'Bad' });
+    const host = document.createElement('div');
+    host.innerHTML = renderToStaticMarkup(React.createElement(React.Fragment, null, one(), one()));
+    const ids = [...host.querySelectorAll('[data-role="field-error"]')].map((m) => m.id);
+    expect(new Set(ids).size).toBe(2);
+  });
+});
+
+describe('focusFirstInvalid', () => {
+  it('focuses the first invalid control and returns it, or null', () => {
+    document.body.innerHTML = '<form><fieldset aria-invalid="true"></fieldset><input id="a"><input id="b" aria-invalid="true"><input id="c" aria-invalid="true"></form>';
+    const form = document.querySelector('form')!;
+    expect(focusFirstInvalid(form)?.id).toBe('b');
+    expect(document.activeElement?.id).toBe('b');
+    document.body.innerHTML = '<form><input></form>';
+    expect(focusFirstInvalid(document.querySelector('form')!)).toBeNull();
   });
 });
