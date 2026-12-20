@@ -12,7 +12,7 @@ import { GhostSlider } from '../components/ghost-slider.js';
 import { FieldHistory } from '../components/field-history.js';
 import { fieldHistoryOf } from '../history-types.js';
 import { TagInput } from './tag-renderers.js';
-import { errorAria, errorMessage } from '../field-error.js';
+import { errorAria, errorMessage, fieldId } from '../field-error.js';
 
 /** The history control for a text field, when the context has a store and the config asks for history. */
 function historyFor(props: FormFieldProps, fieldRef: React.RefObject<HTMLInputElement | HTMLTextAreaElement | null>) {
@@ -70,6 +70,7 @@ function keepsLineBreaks(config: object): boolean {
  */
 function TextInput(props: FormFieldProps) {
   const { field, config } = props;
+  const fid = fieldId(config.name, props.idPrefix);
   const keep = keepsLineBreaks(config);
   const ref = React.useRef<HTMLInputElement | HTMLTextAreaElement>(null);
   const [grown, setGrown] = React.useState(() => keep && hasLineBreak(field.value));
@@ -106,14 +107,14 @@ function TextInput(props: FormFieldProps) {
   const history = historyFor(props, ref);
   const common = {
     ref,
-    id: config.name,
+    id: fid,
     value: String(field.value ?? ''),
     onChange: (e: any) => field.onChange(e.target.value),
     placeholder: config.placeholder,
     required: config.required,
     disabled: config.disabled,
     ...lengthProps(config),
-    ...errorAria(config.name, props.error),
+    ...errorAria(fid, props.error),
   };
   const input = multiline
     ? React.createElement('textarea', {
@@ -128,9 +129,9 @@ function TextInput(props: FormFieldProps) {
         className: history ? 'min-w-0 flex-1' : undefined,
       });
   return React.createElement('div', null,
-    React.createElement('label', { htmlFor: config.name }, config.label),
+    React.createElement('label', { htmlFor: fid }, config.label),
     history ? React.createElement('div', { className: multiline ? 'flex items-start gap-1' : 'flex items-center gap-1' }, input, history) : input,
-    errorMessage(config.name, props.error),
+    errorMessage(fid, props.error),
     config.helpText && React.createElement('p', { className: 'text-sm text-muted-foreground' }, config.helpText),
   );
 }
@@ -138,45 +139,48 @@ function TextInput(props: FormFieldProps) {
 /** Multi-line text (`editWidget: 'textarea'`); with history, the history button sits at its top-right, outside the box. */
 function TextareaInput(props: FormFieldProps) {
   const { field, config } = props;
+  const fid = fieldId(config.name, props.idPrefix);
   const ref = React.useRef<HTMLTextAreaElement>(null);
   const history = historyFor(props, ref);
-  const label = React.createElement('label', { htmlFor: config.name }, config.label);
+  const label = React.createElement('label', { htmlFor: fid }, config.label);
   return React.createElement('div', null,
     history ? React.createElement('div', { className: 'flex items-end justify-between gap-1' }, label, history) : label,
     React.createElement('textarea', {
       ref,
-      id: config.name,
+      id: fid,
       value: String(field.value ?? ''),
       onChange: (e: any) => field.onChange(e.target.value),
       placeholder: config.placeholder,
       required: config.required,
       disabled: config.disabled,
       ...lengthProps(config),
-      ...errorAria(config.name, props.error),
+      ...errorAria(fid, props.error),
       className: 'w-full',
     }),
-    errorMessage(config.name, props.error),
+    errorMessage(fid, props.error),
     config.helpText && React.createElement('p', { className: 'text-sm text-muted-foreground' }, config.helpText),
   );
 }
 
-function NumberInput({ field, config, error }: FormFieldProps) {
+function NumberInput({ field, config, error, idPrefix }: FormFieldProps) {
+  const fid = fieldId(config.name, idPrefix);
   return React.createElement('div', null,
-    React.createElement('label', { htmlFor: config.name }, config.label),
+    React.createElement('label', { htmlFor: fid }, config.label),
     React.createElement('input', {
-      id: config.name,
+      id: fid,
       type: 'number',
       value: field.value ?? '',
       onChange: (e: any) => field.onChange(Number(e.target.value)),
       required: config.required,
       disabled: config.disabled,
-      ...errorAria(config.name, error),
+      ...errorAria(fid, error),
     }),
-    errorMessage(config.name, error),
+    errorMessage(fid, error),
   );
 }
 
-function CheckboxInput({ field, config, error }: FormFieldProps) {
+function CheckboxInput({ field, config, error, idPrefix }: FormFieldProps) {
+  const fid = fieldId(config.name, idPrefix);
   return React.createElement('div', null,
     React.createElement('label', null,
       React.createElement('input', {
@@ -185,20 +189,21 @@ function CheckboxInput({ field, config, error }: FormFieldProps) {
         checked: Boolean(field.value),
         onChange: (e: any) => field.onChange(e.target.checked),
         disabled: config.disabled,
-        ...errorAria(config.name, error),
+        ...errorAria(fid, error),
       }),
       ' ',
       config.label,
     ),
-    errorMessage(config.name, error),
+    errorMessage(fid, error),
   );
 }
 
-function SelectInput({ field, config, error }: FormFieldProps) {
+function SelectInput({ field, config, error, idPrefix }: FormFieldProps) {
+  const fid = fieldId(config.name, idPrefix);
   return React.createElement('div', null,
-    React.createElement('label', { htmlFor: config.name }, config.label),
+    React.createElement('label', { htmlFor: fid }, config.label),
     React.createElement('select', {
-      id: config.name,
+      id: fid,
       value: String(field.value ?? ''),
       onChange: (e: any) => {
         const value: string = e.target.value;
@@ -211,35 +216,36 @@ function SelectInput({ field, config, error }: FormFieldProps) {
       },
       required: config.required,
       disabled: config.disabled,
-      ...errorAria(config.name, error),
+      ...errorAria(fid, error),
     },
       React.createElement('option', { value: '' }, `Select ${config.label}...`),
       ...(config.options ?? []).map(opt =>
         React.createElement('option', { key: opt.value, value: opt.value }, opt.label)
       ),
     ),
-    errorMessage(config.name, error),
+    errorMessage(fid, error),
   );
 }
 
-function DateInput({ field, config, error }: FormFieldProps) {
+function DateInput({ field, config, error, idPrefix }: FormFieldProps) {
+  const fid = fieldId(config.name, idPrefix);
   // An Invalid Date has no ISO form (toISOString throws): show an empty picker instead.
   const dateValue = field.value instanceof Date
     ? (isNaN((field.value as Date).getTime()) ? '' : (field.value as Date).toISOString().split('T')[0])
     : String(field.value ?? '');
 
   return React.createElement('div', null,
-    React.createElement('label', { htmlFor: config.name }, config.label),
+    React.createElement('label', { htmlFor: fid }, config.label),
     React.createElement('input', {
-      id: config.name,
+      id: fid,
       type: 'date',
       value: dateValue,
       onChange: (e: any) => field.onChange(new Date(e.target.value)),
       required: config.required,
       disabled: config.disabled,
-      ...errorAria(config.name, error),
+      ...errorAria(fid, error),
     }),
-    errorMessage(config.name, error),
+    errorMessage(fid, error),
   );
 }
 
@@ -250,7 +256,8 @@ const INTEGER_TEXT = /^-?\d+$/;
  * A bigint as digits. The text being typed is kept locally, so an intermediate state
  * (`-`, an empty box) is not written back; only a whole number reaches `onChange`, as a bigint.
  */
-function BigIntInput({ field, config, error }: FormFieldProps) {
+function BigIntInput({ field, config, error, idPrefix }: FormFieldProps) {
+  const fid = fieldId(config.name, idPrefix);
   const external = typeof field.value === 'bigint' || typeof field.value === 'number' ? String(field.value) : '';
   const [text, setText] = React.useState(external);
   // A value set from outside (a reset, a loaded record) replaces what was typed.
@@ -260,13 +267,13 @@ function BigIntInput({ field, config, error }: FormFieldProps) {
   }, [external]);
   const valid = text === '' || INTEGER_TEXT.test(text.trim());
   return React.createElement('div', null,
-    React.createElement('label', { htmlFor: config.name }, config.label),
+    React.createElement('label', { htmlFor: fid }, config.label),
     React.createElement('input', {
-      id: config.name,
+      id: fid,
       type: 'text',
       inputMode: 'numeric',
       value: text,
-      ...errorAria(config.name, error),
+      ...errorAria(fid, error),
       // Text that is not a whole number is invalid whatever the host says.
       ...(valid ? {} : { 'aria-invalid': true as const }),
       onChange: (e: any) => {
@@ -279,7 +286,7 @@ function BigIntInput({ field, config, error }: FormFieldProps) {
       required: config.required,
       disabled: config.disabled,
     }),
-    errorMessage(config.name, error),
+    errorMessage(fid, error),
     config.helpText && React.createElement('p', { className: 'text-sm text-muted-foreground' }, config.helpText),
   );
 }
@@ -320,17 +327,18 @@ function displayValue(value: unknown): string {
  * Fallback for a field type with no form renderer of its own (object, set, bigint, ...).
  * Read-only: an editable text box would write a string into a field of another type.
  */
-function ReadOnlyInput({ field, config, error }: FormFieldProps) {
+function ReadOnlyInput({ field, config, error, idPrefix }: FormFieldProps) {
+  const fid = fieldId(config.name, idPrefix);
   return React.createElement('div', null,
-    React.createElement('label', { htmlFor: config.name }, config.label),
+    React.createElement('label', { htmlFor: fid }, config.label),
     React.createElement('input', {
-      id: config.name,
+      id: fid,
       type: 'text',
       value: displayValue(field.value),
       readOnly: true,
-      ...errorAria(config.name, error),
+      ...errorAria(fid, error),
     }),
-    errorMessage(config.name, error),
+    errorMessage(fid, error),
     config.helpText && React.createElement('p', { className: 'text-sm text-muted-foreground' }, config.helpText),
   );
 }
@@ -354,19 +362,20 @@ export function sliderRange(config: object): { min: number; max: number; step: n
 }
 
 /** A bounded number as a slider with a ghost thumb; the form value is written on commit. */
-function SliderInput({ field, config, error }: FormFieldProps) {
+function SliderInput({ field, config, error, idPrefix }: FormFieldProps) {
+  const fid = fieldId(config.name, idPrefix);
   const { min, max, step } = sliderRange(config);
   const saved = typeof field.value === 'number' ? field.value : Number(field.value ?? min);
   const committed = Number.isFinite(saved) ? saved : min;
   const [live, setLive] = React.useState(committed);
   // A new value from outside (reset, load) replaces the one being shown.
   React.useEffect(() => setLive(committed), [committed]);
-  const labelId = `${config.name}-label`;
+  const labelId = `${fid}-label`;
   return React.createElement('div', null,
-    React.createElement('label', { id: labelId, htmlFor: config.name }, config.label),
+    React.createElement('label', { id: labelId, htmlFor: fid }, config.label),
     React.createElement('div', { className: 'flex items-center gap-3' },
       React.createElement(GhostSlider, {
-        id: config.name,
+        id: fid,
         name: config.name,
         value: live,
         min,
@@ -374,13 +383,13 @@ function SliderInput({ field, config, error }: FormFieldProps) {
         step,
         disabled: config.disabled,
         'aria-labelledby': labelId,
-        ...errorAria(config.name, error),
+        ...errorAria(fid, error),
         onValueChange: setLive,
         onValueCommit: (v: number) => field.onChange(v),
       }),
-      React.createElement('output', { htmlFor: config.name, className: 'w-12 text-right text-sm tabular-nums' }, String(live)),
+      React.createElement('output', { htmlFor: fid, className: 'w-12 text-right text-sm tabular-nums' }, String(live)),
     ),
-    errorMessage(config.name, error),
+    errorMessage(fid, error),
     config.helpText && React.createElement('p', { className: 'text-sm text-muted-foreground' }, config.helpText),
   );
 }

@@ -11,7 +11,7 @@ import React from 'react';
 import { PRIORITY } from '@zodal/ui';
 import type { RendererEntry, RendererRegistry, RendererTester } from '@zodal/ui';
 import type { FormFieldProps } from '../types.js';
-import { errorAria, errorMessage } from '../field-error.js';
+import { errorAria, errorMessage, fieldId } from '../field-error.js';
 import { optionsFieldAffordance, type OptionsFormField } from '../options-form-types.js';
 
 /** A registry of React form components, as `createShadcnRegistry()` returns. */
@@ -40,7 +40,8 @@ function FieldSlot({ draw, props }: { draw: (props: OptionsFieldProps) => React.
 }
 
 /** A nested object: its fields inside a `<fieldset>`, each bound to its key of the value. */
-function FieldsetInput({ field, config, registry, renderField, error }: OptionsFieldProps) {
+function FieldsetInput({ field, config, registry, renderField, error, idPrefix }: OptionsFieldProps) {
+  const fid = fieldId(config.name, idPrefix);
   // The running value, so edits to two children with no re-render in between both survive.
   // Written only by the children's onChange; a new value from outside (a reset, a load, the
   // echo of an edit) replaces it once that render commits.
@@ -55,9 +56,13 @@ function FieldsetInput({ field, config, registry, renderField, error }: OptionsF
   }, [field.value]);
   const shown = asObject(field.value);
   const draw = renderField ?? defaultRenderField;
-  return React.createElement('fieldset', { className: 'space-y-3 rounded-md border p-4', disabled: config.disabled, ...errorAria(config.name, error) },
+  // The outermost fieldset gives its fields an id prefix of its own, so two fieldsets of one
+  // schema on a page never share an id; a nested one passes on the prefix it was given.
+  const own = React.useId().replace(/[^A-Za-z0-9_-]/g, '');
+  const scope = idPrefix || `${own}-`;
+  return React.createElement('fieldset', { className: 'space-y-3 rounded-md border p-4', disabled: config.disabled, ...errorAria(fid, error) },
     React.createElement('legend', { className: 'px-1 text-sm font-medium' }, config.label),
-    errorMessage(config.name, error),
+    errorMessage(fid, error),
     config.helpText && React.createElement('p', { className: 'text-sm text-muted-foreground' }, config.helpText),
     ...(config.fields ?? []).filter((child) => !child.hidden).map((child) => {
       const key = childKey(child);
@@ -70,6 +75,7 @@ function FieldsetInput({ field, config, registry, renderField, error }: OptionsF
           config: config.disabled && !child.disabled ? { ...child, disabled: true } : child,
           registry,
           renderField,
+          idPrefix: scope,
           field: {
             value: shown[key],
             onChange: (v: unknown) => {
@@ -87,7 +93,8 @@ function FieldsetInput({ field, config, registry, renderField, error }: OptionsF
 }
 
 /** A secret: masked, and never prefilled, so a stored value is never put in the page. */
-function PasswordInput({ field, config, error }: OptionsFieldProps) {
+function PasswordInput({ field, config, error, idPrefix }: OptionsFieldProps) {
+  const fid = fieldId(config.name, idPrefix);
   // Only what the person types is ever in the input; it is cleared when the value changes
   // from outside (a save, a reset, a load), so the input never disagrees with the form.
   const [typed, setTyped] = React.useState('');
@@ -98,9 +105,9 @@ function PasswordInput({ field, config, error }: OptionsFieldProps) {
   }, [field.value]);
   const stored = field.value != null && field.value !== '';
   return React.createElement('div', null,
-    React.createElement('label', { htmlFor: config.name }, config.label),
+    React.createElement('label', { htmlFor: fid }, config.label),
     React.createElement('input', {
-      id: config.name,
+      id: fid,
       type: 'password',
       value: typed,
       // Browsers ignore 'off' on a password field; 'new-password' keeps saved passwords out.
@@ -108,7 +115,7 @@ function PasswordInput({ field, config, error }: OptionsFieldProps) {
       placeholder: stored ? '(unchanged)' : config.placeholder,
       required: config.required && !stored,
       disabled: config.disabled,
-      ...errorAria(config.name, error),
+      ...errorAria(fid, error),
       onChange: (e: any) => {
         const text: string = e.target.value;
         setTyped(text);
@@ -118,17 +125,18 @@ function PasswordInput({ field, config, error }: OptionsFieldProps) {
         field.onChange(v);
       },
     }),
-    errorMessage(config.name, error),
+    errorMessage(fid, error),
     config.helpText && React.createElement('p', { className: 'text-sm text-muted-foreground' }, config.helpText),
   );
 }
 
 /** A value only code can supply (a function, a client, a structured secret): a note, never an input. */
-function CodeNote({ config, error }: OptionsFieldProps) {
+function CodeNote({ config, error, idPrefix }: OptionsFieldProps) {
+  const fid = fieldId(config.name, idPrefix);
   return React.createElement('div', null,
     React.createElement('span', null, config.label),
     React.createElement('p', { className: 'text-sm italic text-muted-foreground', 'data-zodal': 'code-note' }, 'Supplied in code'),
-    errorMessage(config.name, error),
+    errorMessage(fid, error),
     config.helpText && React.createElement('p', { className: 'text-sm text-muted-foreground' }, config.helpText),
   );
 }

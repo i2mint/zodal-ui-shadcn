@@ -52,7 +52,13 @@ export interface CellProps {
 }
 
 /** Props passed to form field renderer components. */
-export type FormFieldProps = BoundFieldProps<FormFieldConfig>;
+export type FormFieldProps = BoundFieldProps<FormFieldConfig> & {
+  /**
+   * A prefix for the element ids the field draws (its control, label and error message). A
+   * fieldset passes one to its fields, so two fieldsets of one schema on a page never share an id.
+   */
+  idPrefix?: string;
+};
 
 /** Props passed to filter renderer components. */
 export type FilterFieldProps = BoundFieldProps<FilterFieldConfig>;

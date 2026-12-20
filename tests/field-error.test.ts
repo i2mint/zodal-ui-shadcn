@@ -22,15 +22,31 @@ describe('form renderers show FieldRenderProps.error', () => {
     const isNote = /code/i.test(entry.name!);
     it(entry.name!, () => {
       const host = draw(entry, 'Too short');
-      const message = host.querySelector('[role="alert"]')!;
+      const message = host.querySelector('[data-role="field-error"]')!;
       expect(message.textContent).toBe('Too short');
+      // Not a live region: a form with several errors does not announce them all at once (#50).
+      expect(host.querySelector('[role="alert"]')).toBeNull();
       if (!isNote) {
         const control = host.querySelector('[aria-invalid="true"]')!;
         expect(control.getAttribute('aria-describedby')!.split(' ')).toContain(message.id);
       }
       const clean = draw(entry);
-      expect(clean.querySelector('[role="alert"]')).toBeNull();
+      expect(clean.querySelector('[data-role="field-error"]')).toBeNull();
       expect(clean.querySelector('[aria-invalid]')).toBeNull();
     });
   }
+});
+
+describe('ids inside fieldsets (#50)', () => {
+  it('two fieldsets of one schema give their fields different ids, each pointing at its own message', () => {
+    const fieldset = optionsFormRenderers.find((e) => /fieldset/i.test(e.name!))!;
+    const config = { name: 'db', label: 'DB', fields: [{ name: 'db.host', label: 'Host', path: ['db', 'host'], zodType: 'string', type: 'text' }] };
+    const one = (error?: string) => React.createElement(fieldset.renderer as React.ComponentType<any>, { field: { value: { host: '' }, onChange: () => {} }, config, error });
+    const host = document.createElement('div');
+    host.innerHTML = renderToStaticMarkup(React.createElement(React.Fragment, null, one(), one()));
+    const inputs = [...host.querySelectorAll('input')];
+    expect(inputs).toHaveLength(2);
+    expect(inputs[0]!.id).not.toBe(inputs[1]!.id);
+    for (const input of inputs) expect(host.querySelector(`label[for="${input.id}"]`)).not.toBeNull();
+  });
 });
