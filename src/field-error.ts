@@ -45,7 +45,8 @@ export function focusFirstInvalid(root: ParentNode): HTMLElement | null {
   // The first that takes focus: a disabled or hidden control does not, and the next is tried.
   for (const control of candidates) {
     control.focus();
-    if (control.ownerDocument.activeElement === control) return control;
+    const active = control.ownerDocument.activeElement;
+    if (active === control || control.contains(active)) return control; // a composite may hand focus to a child
   }
   return null;
 }
