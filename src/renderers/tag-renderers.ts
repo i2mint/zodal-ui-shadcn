@@ -22,7 +22,7 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { SuggestionSource, VocabularyOption } from '@zodal/ui';
 import type { CellProps, FilterFieldProps, FormFieldProps } from '../types.js';
-import { errorAria, errorMessage } from '../field-error.js';
+import { errorAria, errorMessage, fieldId } from '../field-error.js';
 import { cellLabel } from '../cell-label.js';
 import {
   createSuggestionController,
@@ -391,15 +391,16 @@ function TagCombobox(p: TagComboboxProps) {
  */
 export function createTagInput(settings: Partial<TagSettings> = {}) {
   const s = resolveTagSettings(settings);
-  return function TagInput({ field, config, context, error }: FormFieldProps) {
-    const helpId = config.helpText ? `${config.name}-help` : undefined;
-    const aria = errorAria(config.name, error, helpId);
+  return function TagInput({ field, config, context, error, idPrefix }: FormFieldProps) {
+    const fid = fieldId(config.name, idPrefix);
+    const helpId = config.helpText ? `${fid}-help` : undefined;
+    const aria = errorAria(fid, error, helpId);
     return h('div', { className: 'space-y-2' },
-      h('label', { htmlFor: config.name, className: 'text-sm font-medium' }, config.label),
+      h('label', { htmlFor: fid, className: 'text-sm font-medium' }, config.label),
       h(TagCombobox, {
         name: config.name,
         label: config.label,
-        inputId: config.name,
+        inputId: fid,
         describedBy: aria['aria-describedby'],
         invalid: aria['aria-invalid'],
         values: toValueList(field.value),
@@ -412,7 +413,7 @@ export function createTagInput(settings: Partial<TagSettings> = {}) {
         settings: s,
         onChange: (values) => field.onChange(values),
       }),
-      errorMessage(config.name, error),
+      errorMessage(fid, error),
       config.helpText ? h('p', { id: helpId, className: 'text-sm text-muted-foreground' }, config.helpText) : null,
     );
   };
