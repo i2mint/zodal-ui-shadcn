@@ -146,7 +146,7 @@ const { collapsedGroups, expandedGroups } = viewState;   // from createViewState
 
 `ListItem` and `GridCard` draw one item; `renderValue` lets a registry cell component draw a field. A header click toggles its group at once and calls `onToggleGroup`; new `collapsedGroups` / `expandedGroups` props take over. Plain HTML with Tailwind classes, like the other renderers here.
 
-The `ViewConfig` type is declared here structurally (`src/view-types.ts`) and `groupItems` is a local copy, because the `@zodal/ui` on npm this package builds against predates `toViewConfig`; any object of that shape works.
+`ViewConfig` and `groupItems` come from `@zodal/ui` (re-exported here); any object of that shape works, including one built by hand. `CollectionView` draws `list` and `grid` configs; a `kanban` config is refused by its prop type.
 
 ## Views, selection, bulk actions and the Trash
 
@@ -287,7 +287,7 @@ A fieldset binds each child to the last segment of its `path` and writes the who
 
 A password input holds only what the person types, never the stored value, and clears it when the value changes from outside (a save, a reset). It shows `(unchanged)` as its placeholder while a value is stored, and writes `undefined`, never `''`, when emptied again: "no new value". Inside a fieldset that puts the stored secret back under its key; at the top level, your `onChange` decides (keep the stored secret when it receives `undefined` for a `secret` field).
 
-The `OptionsFormField` type is declared here structurally (`src/options-form-types.ts`), like `ViewConfig`, because the `@zodal/ui` on npm predates `toOptionsFormConfig`; any object of that shape works.
+The `OptionsFormField` type is declared here structurally (`src/options-form-types.ts`); `@zodal/ui` exports an `OptionsFormField` too, and adopting it is a follow-up.
 
 ## Theme tokens
 
