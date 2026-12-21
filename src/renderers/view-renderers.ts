@@ -24,7 +24,10 @@
 import React from 'react';
 import { groupItems } from '@zodal/ui';
 import { usePress, PressIndicator, PRESS_CLASS } from '../press.js';
-import type { ViewConfig, ViewFieldConfig, ViewOperationConfig } from '@zodal/ui';
+import type { ViewConfig as UiViewConfig, ViewFieldConfig, ViewOperationConfig } from '@zodal/ui';
+
+/** What these renderers draw: a list or a grid. A kanban config (`toViewConfig(c, 'kanban')`) is not drawn here, so the type refuses it. */
+type ViewConfig = Extract<UiViewConfig, { kind: 'list' | 'grid' }>;
 import { FEEDBACK_MS, operationKey, type OperationStatusSource } from '../action-feedback.js';
 
 type Item = Record<string, unknown>;

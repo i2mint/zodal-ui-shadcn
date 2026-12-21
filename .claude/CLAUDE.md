@@ -11,7 +11,7 @@ src/
   index.ts             — Public exports
   types.ts             — Shared prop types (CellProps, FormFieldProps, FilterFieldProps, FieldBinding, BoundFieldProps)
   registry.ts          — createShadcnRegistry() factory
-  options-form-types.ts — Structural OptionsFormField + optionsFieldAffordance (structural: `@zodal/ui` does not export the options-form types)
+  options-form-types.ts — Structural OptionsFormField + optionsFieldAffordance (structural; `@zodal/ui` exports its own OptionsFormField, adoption is a follow-up)
   cell-label.ts        — cellLabel: a cell's option label (scalar cells and array chips)
   tag-logic.ts         — Framework-free tag logic: draft resolution, option matching, the contains-filter value, suggestion pacing (mirrored in ui-vanilla; keep the copies identical)
   components/
