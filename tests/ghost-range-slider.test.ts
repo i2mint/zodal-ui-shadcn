@@ -65,6 +65,12 @@ describe('quantileScale', () => {
 });
 
 describe('quantilesOf', () => {
+  it('is @zodal/ui\'s, and stays finite when the data spans more than Number.MAX_VALUE', () => {
+    const q = quantilesOf([-Number.MAX_VALUE, Number.MAX_VALUE], 4);
+    expect(q).toHaveLength(5);
+    expect(q.every(Number.isFinite)).toBe(true);
+    expect(q.every((v, i) => i === 0 || v >= q[i - 1])).toBe(true);
+  });
   it('ignores NaN and interpolates', () => {
     expect(quantilesOf([4, NaN, 0, 2], 2)).toEqual([0, 2, 4]);
     expect(quantilesOf([], 4)).toEqual([]);

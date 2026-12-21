@@ -137,7 +137,7 @@ describe('which renderer wins, per mode (pinned)', () => {
     ['form', { zodType: 'string' }, 'TextInput'],
     ['form', { zodType: 'number' }, 'NumberInput'],
     ['form', { zodType: 'boolean' }, 'CheckboxInput'],
-    ['form', { zodType: 'enum' }, 'SelectInput'],
+    ['form', { zodType: 'enum', choice: 'single' }, 'SelectInput'],
     ['form', { zodType: 'date' }, 'DateInput'],
     ['form', { zodType: 'array' }, 'TagInput'],
     ['form', { zodType: 'object' }, 'ReadOnlyInput (fallback)'],
@@ -276,5 +276,34 @@ describe('tag renderers in the registry', () => {
   it('respects editWidget: another widget declared on an array, or tags asked for on any field', () => {
     expect(winner(mockField({ zodType: 'array', editWidget: 'json' } as any), 'form')).not.toBe('TagInput');
     expect(winner(mockField({ zodType: 'string', editWidget: 'tags' } as any), 'form')).toBe('TagInput');
+  });
+});
+
+describe('range-slider filter tester', () => {
+  const winnerOf = (extra: object, mode: 'filter' | 'form') =>
+    createShadcnRegistry().explain(mockField({ zodType: 'number', filterable: 'range', ...extra } as any), { mode }).filter((r: any) => r.score > 0).sort((a: any, b: any) => b.score - a.score)[0]?.name;
+  it('filterWidget wins over editWidget', () => {
+    expect(winnerOf({ filterWidget: 'select', editWidget: 'range-slider' }, 'filter')).not.toBe('RangeSliderFilter');
+    expect(winnerOf({ filterWidget: 'range-slider' }, 'filter')).toBe('RangeSliderFilter');
+  });
+  it('does not apply in form mode', () => {
+    expect(winnerOf({ editWidget: 'range-slider' }, 'form')).not.toBe('RangeSliderFilter');
+  });
+});
+
+describe('createShadcnRegistry is a renderer set', () => {
+  it('works with no options and exposes the resolved options', () => {
+    const registry = createShadcnRegistry();
+    expect(registry.options).toEqual({});
+    expect(registry.resolve(mockField({ zodType: 'string' }), { mode: 'cell' })).toBeTruthy();
+  });
+
+  it('refuses an option the set does not define, by name', () => {
+    expect(() => (createShadcnRegistry as any)({ targetSize: 64 })).toThrow(/targetSize/);
+  });
+
+  it('refuses an undefined-valued unknown option and keeps the options frozen', () => {
+    expect(() => (createShadcnRegistry as any)({ x: undefined })).toThrow(/x/);
+    expect(Object.isFrozen(createShadcnRegistry().options)).toBe(true);
   });
 });
