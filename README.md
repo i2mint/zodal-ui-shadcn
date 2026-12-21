@@ -15,7 +15,10 @@ npm install @zodal/core @zodal/ui react react-dom
 ```typescript
 import { createShadcnRegistry } from '@zodal/ui-shadcn';
 
-// Create a registry pre-loaded with all renderers
+// Create a registry pre-loaded with all renderers. Build it once (module scope or memoised),
+// not inside a render: each call makes new component identities, which remount. It is a
+// `defineRendererSet` renderer set: options (none yet) all have defaults and `registry.options`
+// holds the resolved ones.
 const registry = createShadcnRegistry();
 
 // Resolve a component for a field
