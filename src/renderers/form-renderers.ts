@@ -424,7 +424,7 @@ export const formRenderers: RendererEntry<React.ComponentType<FormFieldProps>>[]
   },
   // Closed choice (enum, literal, union of literals): the form config says `select`, see formFieldAffordance (@zodal/ui). `choice` rather than closedChoice(): a name heuristic may set a free-text editWidget on an enum, which must still be a select
   {
-    tester: (field, ctx) => ctx.mode === 'form' && (field.editWidget === 'select' || field.choice === 'single') ? PRIORITY.DEFAULT : -1,
+    tester: (field, ctx) => ctx.mode === 'form' && (field.editWidget === 'select' || field.choice === 'single') ? PRIORITY.DEFAULT + 1 : -1, // +1: wins the tie with the plain inputs registered before it (curated choices on a string, number or boolean)
     renderer: SelectInput,
     name: 'SelectInput',
   },

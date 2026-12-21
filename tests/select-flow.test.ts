@@ -16,6 +16,8 @@ const collection = defineCollection(z.object({
   flag: z.union([z.literal(true), z.literal(false)]),
   description: z.enum(['short', 'long']),
   tier: z.enum(['a', 'b']).optional(),
+  label: z.string().meta({ choices: [{ value: 'x' }, { value: 'y' }] }),
+  size: z.number().meta({ choices: [{ value: 1 }, { value: 2 }] }),
 }));
 const form = toFormConfig(collection as any, 'create');
 const registry = createShadcnRegistry();
@@ -26,8 +28,19 @@ const fieldOf = (name: string) => {
 const nameOf = (name: string) => (fieldOf(name).Field as any).displayName ?? fieldOf(name).Field.name;
 
 describe('closed choices reach SelectInput', () => {
-  it.each(['status', 'priority', 'flag', 'description', 'tier'])('%s', (name) => {
+  it.each(['status', 'priority', 'flag', 'description', 'tier', 'label', 'size'])('%s', (name) => {
     expect(nameOf(name)).toBe('SelectInput');
+  });
+});
+
+describe('SelectInput shows the placeholder for a value that is not an option', () => {
+  it('a numeric choice given the string \'2\' shows the placeholder, as optionKey documents', async () => {
+    const { config, Field } = fieldOf('priority');
+    const el = document.createElement('div');
+    const root = createRoot(el);
+    await act(async () => { root.render(React.createElement(Field, { field: { value: '2', onChange: () => {} }, config } as any)); });
+    expect(el.querySelector('select')!.value).toBe('');
+    await act(async () => root.unmount());
   });
 });
 

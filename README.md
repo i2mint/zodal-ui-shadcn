@@ -225,7 +225,7 @@ function LaunchTile({ app }: { app: { id: string; name: string } }) {
 
 ## Collection forms
 
-Resolve each `toFormConfig` field through `formFieldAffordance` (from `@zodal/ui`), so a closed choice (an enum, a literal, a union of literals) reaches the select renderer, which writes the option's `raw` value back (numbers stay numbers):
+Resolve each `toFormConfig` field through `formFieldAffordance` (from `@zodal/ui`), so a closed choice (an enum, a literal, a union of literals) reaches the select renderer, which writes the option's `raw` value back (numbers stay numbers) and shows the placeholder for a value that is not one of the options:
 
 ```ts
 const Field = registry.resolve(formFieldAffordance(collection.fieldAffordances[config.name], config), { mode: 'form' });
