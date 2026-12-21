@@ -5,7 +5,7 @@
  */
 
 import React from 'react';
-import { PRIORITY, closedChoice, selectedValue } from '@zodal/ui';
+import { PRIORITY, selectedValue, optionKey } from '@zodal/ui';
 import type { RendererEntry } from '@zodal/ui';
 import type { FormFieldProps } from '../types.js';
 import { GhostSlider } from '../components/ghost-slider.js';
@@ -204,7 +204,7 @@ function SelectInput({ field, config, error, idPrefix }: FormFieldProps) {
     React.createElement('label', { htmlFor: fid }, config.label),
     React.createElement('select', {
       id: fid,
-      value: String(field.value ?? ''),
+      value: optionKey(config, field.value),
       onChange: (e: any) => {
         // A numeric or boolean choice stays a number or boolean; the placeholder clears an optional field.
         field.onChange(selectedValue(config, e.target.value));
@@ -422,9 +422,9 @@ export const formRenderers: RendererEntry<React.ComponentType<FormFieldProps>>[]
     renderer: CheckboxInput,
     name: 'CheckboxInput',
   },
-  // Closed choice (enum, literal, union of literals): the form config says `select`, see formFieldAffordance (@zodal/ui)
+  // Closed choice (enum, literal, union of literals): the form config says `select`, see formFieldAffordance (@zodal/ui). `choice` rather than closedChoice(): a name heuristic may set a free-text editWidget on an enum, which must still be a select
   {
-    tester: (field, ctx) => ctx.mode === 'form' && (field.editWidget === 'select' || closedChoice()(field, ctx) >= 0) ? PRIORITY.DEFAULT : -1,
+    tester: (field, ctx) => ctx.mode === 'form' && (field.editWidget === 'select' || field.choice === 'single') ? PRIORITY.DEFAULT : -1,
     renderer: SelectInput,
     name: 'SelectInput',
   },
