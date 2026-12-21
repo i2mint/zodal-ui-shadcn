@@ -69,7 +69,7 @@ console.table(scores);
 | `SelectFilter` | `select`, `multiSelect` | Dropdown filter |
 | `RangeFilter` | `range` | Min/max numeric range |
 | `BooleanFilter` | `boolean` | Yes/No/All dropdown |
-| `ChipFilter` | `contains` on an `array` | Toggle chips ("Tags is any of"), or a type-ahead when options are many or absent; emits `arrayContainsAny` |
+| `ChipFilter` | `contains` on an `array` | Toggle chips ("Tags is any of"), or a type-ahead when options are many or absent; emits `arrayContainsAny`; AND (like `ChipFilterAll`) when the field's filter type is `containsAll` |
 | `ChipFilterAll` | `containsAll` on an `array` | The same chips ("Tags has all of"); every selected value must be present (AND). Emits one `arrayContains` per chip under `and` (a single chip is the bare condition), like `@zodal/ui-vanilla`; read it back with `fromContainsAllFilter` |
 
 ## Tag fields

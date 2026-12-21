@@ -1,6 +1,6 @@
 /**
  * Tag widgets for array fields (React): a chip input for `'tags'` form fields, a
- * chip filter for `contains` filters, and a chip cell with "+N" overflow.
+ * chip filter for `contains` / `containsAll` filters, and a chip cell with "+N" overflow.
  *
  * The decisions (what a draft means, which options match, how suggestion requests
  * are paced, what the filter emits) live in `@zodal/ui` (`resolveDraft`, `toContainsFilter`, ...); these components
