@@ -5,7 +5,7 @@
  */
 
 import React from 'react';
-import { PRIORITY } from '@zodal/ui';
+import { PRIORITY, selectedValue, optionKey } from '@zodal/ui';
 import type { RendererEntry } from '@zodal/ui';
 import type { FormFieldProps } from '../types.js';
 import { GhostSlider } from '../components/ghost-slider.js';
@@ -204,15 +204,10 @@ function SelectInput({ field, config, error, idPrefix }: FormFieldProps) {
     React.createElement('label', { htmlFor: fid }, config.label),
     React.createElement('select', {
       id: fid,
-      value: String(field.value ?? ''),
+      value: optionKey(config, field.value),
       onChange: (e: any) => {
-        const value: string = e.target.value;
-        // Write the option's `raw` back: a numeric choice must stay a number.
-        // (`raw` is not in the published @zodal/ui 0.2.0 types, hence the structural cast.)
-        const option = ((config.options ?? []) as { value: string; raw?: unknown }[]).find((o) => o.value === value);
-        if (option) field.onChange(option.raw ?? option.value);
-        // The placeholder: clearing an optional field means no value, not ''.
-        else field.onChange(value === '' && !config.required ? undefined : value);
+        // A numeric or boolean choice stays a number or boolean; the placeholder clears an optional field.
+        field.onChange(selectedValue(config, e.target.value));
       },
       required: config.required,
       disabled: config.disabled,
@@ -427,9 +422,9 @@ export const formRenderers: RendererEntry<React.ComponentType<FormFieldProps>>[]
     renderer: CheckboxInput,
     name: 'CheckboxInput',
   },
-  // Closed choice (enum, literal, union of literals): the form config says `select`, see formFieldAffordance
+  // Closed choice (enum, literal, union of literals): the form config says `select`, see formFieldAffordance (@zodal/ui). `choice` rather than closedChoice(): a name heuristic may set a free-text editWidget on an enum, which must still be a select
   {
-    tester: (field, ctx) => ctx.mode === 'form' && (field.editWidget === 'select' || field.zodType === 'enum') ? PRIORITY.DEFAULT : -1,
+    tester: (field, ctx) => ctx.mode === 'form' && (field.editWidget === 'select' || field.choice === 'single') ? PRIORITY.DEFAULT + 1 : -1, // +1: wins the tie with the plain inputs registered before it (curated choices on a string, number or boolean)
     renderer: SelectInput,
     name: 'SelectInput',
   },
