@@ -278,3 +278,15 @@ describe('tag renderers in the registry', () => {
     expect(winner(mockField({ zodType: 'string', editWidget: 'tags' } as any), 'form')).toBe('TagInput');
   });
 });
+
+describe('range-slider filter tester', () => {
+  const winnerOf = (extra: object, mode: 'filter' | 'form') =>
+    createShadcnRegistry().explain(mockField({ zodType: 'number', filterable: 'range', ...extra } as any), { mode }).filter((r: any) => r.score > 0).sort((a: any, b: any) => b.score - a.score)[0]?.name;
+  it('filterWidget wins over editWidget', () => {
+    expect(winnerOf({ filterWidget: 'select', editWidget: 'range-slider' }, 'filter')).not.toBe('RangeSliderFilter');
+    expect(winnerOf({ filterWidget: 'range-slider' }, 'filter')).toBe('RangeSliderFilter');
+  });
+  it('does not apply in form mode', () => {
+    expect(winnerOf({ editWidget: 'range-slider' }, 'form')).not.toBe('RangeSliderFilter');
+  });
+});

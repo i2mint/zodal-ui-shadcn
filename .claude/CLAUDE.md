@@ -51,7 +51,7 @@ Before working on this package, read the zodal UI renderer skill:
 
 ## Dependencies
 
-- `@zodal/core` and `@zodal/ui` as peer dependencies, caret on the lowest version needed (`^0.2.6`; see zodal's `docs/versioning.md`)
+- `@zodal/core` and `@zodal/ui` as peer dependencies, caret on the lowest version needed (`^0.2.7`; see zodal's `docs/versioning.md`)
 - `react` and `react-dom` as peer dependencies
 - Build: tsup (dual CJS/ESM + .d.ts)
 - Test: vitest with jsdom environment

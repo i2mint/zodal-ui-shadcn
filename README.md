@@ -183,11 +183,12 @@ A range filter declared with `filterWidget: 'range-slider'` (or `editWidget: 'ra
 
 ```ts
 fields: { year: { filterable: 'range', filterWidget: 'range-slider' } },
-// give that field's filter config entry the data's percentiles; the track is then laid out by them:
-const filters = toFilterConfig(schema).map((f) => (f.name === 'year' ? { ...f, quantiles: quantilesOf(rows.map((r) => r.year)) } : f));
+// pass the rows and toFilterConfig fills the range filter's `quantiles` (percentiles; a date field's in epoch ms),
+// so the track is laid out by them:
+const filters = toFilterConfig(collection, { data: rows });
 ```
 
-The scale comes from the config: `quantiles` give a **quantile scale** (equal distances are equal shares of the data, so a skewed distribution gets room where the data is; ticks sit at the 0/10/25/50/75/90/100th percentiles, labelled with the values found there); otherwise `bounds: { min, max }` give a linear one. `FilterFieldConfig` does not type `quantiles` yet, so it is read structurally, as `sliderRange` reads form bounds. An `int` field rounds to whole numbers, a config `step` to its multiples.
+The scale comes from the config: `quantiles` give a **quantile scale** (equal distances are equal shares of the data, so a skewed distribution gets room where the data is; ticks sit at the 0/10/25/50/75/90/100th percentiles, labelled with the values found there); otherwise `bounds: { min, max }` give a linear one. `quantiles` and `bounds` are typed fields of `FilterFieldConfig`. An `int` field rounds to whole numbers, a config `step` to its multiples.
 
 Behaviour worth knowing: moving one thumb changes only its side; one pointer at a time; a press on a thumb grabs it without a jump, a press on the track moves the nearer thumb there; a touch drags only after a few pixels sideways and the track lets the page scroll vertically (a cancelled touch reverts); when the thumbs coincide, the first move's direction picks one; a key moves its thumb at least far enough to change the rounded value (arrows one percentile of the track, Page keys ten); the track is laid out left to right under any page direction. In the fields, a keystroke is never refused, a draft that is not a valid value on its side (including one past the other side) is marked `aria-invalid` and changes nothing, and blur/Enter commits only a changed value.
 

@@ -196,6 +196,7 @@ export const filterRenderers: RendererEntry<React.ComponentType<FilterFieldProps
     tester: (field, ctx) =>
       ctx.mode === 'filter' &&
       (field as any).filterable === 'range' &&
+      // `>= 0` on purpose: filterWidgetIs scores OVERRIDE, but this entry stays at LIBRARY so no winner changes
       filterWidgetIs('range-slider')(field, ctx) >= 0
         ? PRIORITY.LIBRARY
         : -1,
