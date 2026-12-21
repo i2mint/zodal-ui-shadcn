@@ -137,7 +137,7 @@ describe('which renderer wins, per mode (pinned)', () => {
     ['form', { zodType: 'string' }, 'TextInput'],
     ['form', { zodType: 'number' }, 'NumberInput'],
     ['form', { zodType: 'boolean' }, 'CheckboxInput'],
-    ['form', { zodType: 'enum' }, 'SelectInput'],
+    ['form', { zodType: 'enum', choice: 'single' }, 'SelectInput'],
     ['form', { zodType: 'date' }, 'DateInput'],
     ['form', { zodType: 'array' }, 'TagInput'],
     ['form', { zodType: 'object' }, 'ReadOnlyInput (fallback)'],

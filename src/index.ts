@@ -15,7 +15,8 @@ export { cellLabel } from './renderers/cell-renderers.js';
 export { filterRenderers } from './renderers/filter-renderers.js';
 export { optionsFormRenderers } from './renderers/options-form-renderers.js';
 export type { OptionsFieldProps } from './renderers/options-form-renderers.js';
-export { formFieldAffordance } from './form-field-affordance.js';
+/** @deprecated Import from `@zodal/ui` (moved there in 0.2.7); re-exported so existing imports keep working. */
+export { formFieldAffordance } from '@zodal/ui';
 export { optionsFieldAffordance } from './options-form-types.js';
 export type { OptionsFormField } from './options-form-types.js';
 export { contentCellRenderers, contentFormRenderers } from './renderers/content-renderers.js';
