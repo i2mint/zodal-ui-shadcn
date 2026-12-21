@@ -9,7 +9,7 @@ import { optionsFormRenderers, setDefaultRegistryFactory } from './renderers/opt
  * Options shared by every control of the set, each with a default (none yet; the first ones
  * would be things like a target size). Per-render state stays in `RendererContext`.
  */
-export interface ShadcnRegistryOptions {}
+export type ShadcnRegistryOptions = Record<string, never>;
 
 /**
  * Create a RendererRegistry pre-loaded with all shadcn/ui renderers: a renderer set built with

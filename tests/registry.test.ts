@@ -290,7 +290,8 @@ describe('createShadcnRegistry is a renderer set', () => {
     expect(() => (createShadcnRegistry as any)({ targetSize: 64 })).toThrow(/targetSize/);
   });
 
-  it('each call builds its own registry', () => {
-    expect(createShadcnRegistry()).not.toBe(createShadcnRegistry());
+  it('refuses an undefined-valued unknown option and keeps the options frozen', () => {
+    expect(() => (createShadcnRegistry as any)({ x: undefined })).toThrow(/x/);
+    expect(Object.isFrozen(createShadcnRegistry().options)).toBe(true);
   });
 });
