@@ -7,6 +7,7 @@
  */
 
 export { createShadcnRegistry } from './registry.js';
+export type { ShadcnRegistryOptions } from './registry.js';
 export { cellRenderers } from './renderers/cell-renderers.js';
 export { formRenderers } from './renderers/form-renderers.js';
 export { focusFirstInvalid, fieldId } from './field-error.js';

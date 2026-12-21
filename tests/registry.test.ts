@@ -278,3 +278,19 @@ describe('tag renderers in the registry', () => {
     expect(winner(mockField({ zodType: 'string', editWidget: 'tags' } as any), 'form')).toBe('TagInput');
   });
 });
+
+describe('createShadcnRegistry is a renderer set', () => {
+  it('works with no options and exposes the resolved options', () => {
+    const registry = createShadcnRegistry();
+    expect(registry.options).toEqual({});
+    expect(registry.resolve(mockField({ zodType: 'string' }), { mode: 'cell' })).toBeTruthy();
+  });
+
+  it('refuses an option the set does not define, by name', () => {
+    expect(() => (createShadcnRegistry as any)({ targetSize: 64 })).toThrow(/targetSize/);
+  });
+
+  it('each call builds its own registry', () => {
+    expect(createShadcnRegistry()).not.toBe(createShadcnRegistry());
+  });
+});
