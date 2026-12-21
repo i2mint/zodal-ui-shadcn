@@ -15,7 +15,10 @@ npm install @zodal/core @zodal/ui react react-dom
 ```typescript
 import { createShadcnRegistry } from '@zodal/ui-shadcn';
 
-// Create a registry pre-loaded with all renderers
+// Create a registry pre-loaded with all renderers. Build it once (module scope or memoised),
+// not inside a render: each call makes new component identities, which remount. It is a
+// `defineRendererSet` renderer set: options (none yet) all have defaults and `registry.options`
+// holds the resolved ones.
 const registry = createShadcnRegistry();
 
 // Resolve a component for a field
@@ -226,7 +229,7 @@ function LaunchTile({ app }: { app: { id: string; name: string } }) {
 
 ## Collection forms
 
-Resolve each `toFormConfig` field through `formFieldAffordance`, so a closed choice (an enum, a literal, a union of literals) reaches the select renderer, which writes the option's `raw` value back (numbers stay numbers):
+Resolve each `toFormConfig` field through `formFieldAffordance` (from `@zodal/ui`), so a closed choice (an enum, a literal, a union of literals) reaches the select renderer, which writes the option's `raw` value back (numbers stay numbers) and shows the placeholder for a value that is not one of the options:
 
 ```ts
 const Field = registry.resolve(formFieldAffordance(collection.fieldAffordances[config.name], config), { mode: 'form' });

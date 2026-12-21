@@ -354,7 +354,7 @@ describe('review fixes', () => {
     expect(resolveName('string')).toBe('TextareaInput');
     expect(resolveName('array')).not.toBe('TextareaInput');
     expect(resolveName('number')).toBe('NumberInput');
-    expect(resolveName('enum')).toBe('SelectInput');
+    expect(resolveName('enum', { choice: 'single', editWidget: 'select' })).toBe('SelectInput');
     expect(resolveName('string', { storageRole: 'content' })).not.toBe('TextareaInput');
   });
 

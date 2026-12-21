@@ -137,7 +137,7 @@ describe('which renderer wins, per mode (pinned)', () => {
     ['form', { zodType: 'string' }, 'TextInput'],
     ['form', { zodType: 'number' }, 'NumberInput'],
     ['form', { zodType: 'boolean' }, 'CheckboxInput'],
-    ['form', { zodType: 'enum' }, 'SelectInput'],
+    ['form', { zodType: 'enum', choice: 'single' }, 'SelectInput'],
     ['form', { zodType: 'date' }, 'DateInput'],
     ['form', { zodType: 'array' }, 'TagInput'],
     ['form', { zodType: 'object' }, 'ReadOnlyInput (fallback)'],
@@ -288,5 +288,22 @@ describe('range-slider filter tester', () => {
   });
   it('does not apply in form mode', () => {
     expect(winnerOf({ editWidget: 'range-slider' }, 'form')).not.toBe('RangeSliderFilter');
+  });
+});
+
+describe('createShadcnRegistry is a renderer set', () => {
+  it('works with no options and exposes the resolved options', () => {
+    const registry = createShadcnRegistry();
+    expect(registry.options).toEqual({});
+    expect(registry.resolve(mockField({ zodType: 'string' }), { mode: 'cell' })).toBeTruthy();
+  });
+
+  it('refuses an option the set does not define, by name', () => {
+    expect(() => (createShadcnRegistry as any)({ targetSize: 64 })).toThrow(/targetSize/);
+  });
+
+  it('refuses an undefined-valued unknown option and keeps the options frozen', () => {
+    expect(() => (createShadcnRegistry as any)({ x: undefined })).toThrow(/x/);
+    expect(Object.isFrozen(createShadcnRegistry().options)).toBe(true);
   });
 });
