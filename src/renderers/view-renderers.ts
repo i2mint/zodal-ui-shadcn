@@ -27,7 +27,7 @@ import { usePress, PressIndicator, PRESS_CLASS } from '../press.js';
 import type { ViewConfig as UiViewConfig, ViewFieldConfig, ViewOperationConfig } from '@zodal/ui';
 
 /** What these renderers draw: a list or a grid. A kanban config (`toViewConfig(c, 'kanban')`) is not drawn here, so the type refuses it. */
-type ViewConfig = Extract<UiViewConfig, { kind: 'list' | 'grid' }>;
+export type ViewConfig = Extract<UiViewConfig, { kind: 'list' | 'grid' }>;
 import { FEEDBACK_MS, operationKey, type OperationStatusSource } from '../action-feedback.js';
 
 type Item = Record<string, unknown>;
@@ -128,7 +128,7 @@ export interface CollectionViewProps extends Omit<ItemViewProps, 'item' | 'selec
 }
 
 /** The item's id, as a string. */
-export function itemId(item: Item, config: ViewConfig): string {
+export function itemId(item: Item, config: UiViewConfig): string {
   return String(item[config.idField] ?? '');
 }
 
