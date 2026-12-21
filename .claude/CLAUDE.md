@@ -11,9 +11,7 @@ src/
   index.ts             — Public exports
   types.ts             — Shared prop types (CellProps, FormFieldProps, FilterFieldProps, FieldBinding, BoundFieldProps)
   registry.ts          — createShadcnRegistry() factory
-  view-types.ts        — Structural ViewConfig (mirror of @zodal/ui's toViewConfig output; npm lacks it yet)
-  options-form-types.ts — Structural OptionsFormField + optionsFieldAffordance (same reason as view-types)
-  group-items.ts       — Local copy of @zodal/ui groupItems/groupId (same reason)
+  options-form-types.ts — Structural OptionsFormField + optionsFieldAffordance (structural: `@zodal/ui` does not export the options-form types)
   cell-label.ts        — cellLabel: a cell's option label (scalar cells and array chips)
   tag-logic.ts         — Framework-free tag logic: draft resolution, option matching, the contains-filter value, suggestion pacing (mirrored in ui-vanilla; keep the copies identical)
   components/
@@ -51,7 +49,7 @@ Before working on this package, read the zodal UI renderer skill:
 
 ## Dependencies
 
-- `@zodal/core` and `@zodal/ui` as peer dependencies, caret on the lowest version needed (`^0.2.6`; see zodal's `docs/versioning.md`)
+- `@zodal/core` and `@zodal/ui` as peer dependencies, caret on the lowest version needed (`^0.2.7`; see zodal's `docs/versioning.md`)
 - `react` and `react-dom` as peer dependencies
 - Build: tsup (dual CJS/ESM + .d.ts)
 - Test: vitest with jsdom environment

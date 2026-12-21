@@ -22,9 +22,9 @@
  */
 
 import React from 'react';
-import { groupItems } from '../group-items.js';
+import { groupItems } from '@zodal/ui';
 import { usePress, PressIndicator, PRESS_CLASS } from '../press.js';
-import type { ViewConfig, ViewFieldConfig, ViewOperationConfig } from '../view-types.js';
+import type { ViewConfig, ViewFieldConfig, ViewOperationConfig } from '@zodal/ui';
 import { FEEDBACK_MS, operationKey, type OperationStatusSource } from '../action-feedback.js';
 
 type Item = Record<string, unknown>;

@@ -24,8 +24,8 @@ function mount(element: React.ReactElement): HTMLElement {
 const rerender = (element: React.ReactElement) => act(() => root!.render(element));
 const click = (el: Element) => act(() => (el as HTMLElement).click());
 
-// Built by hand: the shape `toViewConfig(collection, mode)` returns in @zodal/ui (#14), which
-// the @zodal/ui on npm this package builds against does not have yet.
+// Built by hand: the shape `toViewConfig(collection, mode)` returns in @zodal/ui (tests/to-view-config.test.ts
+// renders the real output); a hand-built config keeps these cases small.
 const group: ViewGroupConfig = {
   field: 'class', label: 'Class', collapsible: true, defaultState: 'expanded', multiValued: false, multiValue: 'duplicate',
   order: [{ value: 'strings', label: 'Strings' }, { value: 'winds', label: 'Winds' }],

@@ -143,7 +143,7 @@ const { collapsedGroups, expandedGroups } = viewState;   // from createViewState
 
 `ListItem` and `GridCard` draw one item; `renderValue` lets a registry cell component draw a field. A header click toggles its group at once and calls `onToggleGroup`; new `collapsedGroups` / `expandedGroups` props take over. Plain HTML with Tailwind classes, like the other renderers here.
 
-The `ViewConfig` type is declared here structurally (`src/view-types.ts`) and `groupItems` is a local copy, because the `@zodal/ui` on npm this package builds against predates `toViewConfig`; any object of that shape works.
+`ViewConfig` and `groupItems` come from `@zodal/ui` (re-exported here); any object of that shape works, including one built by hand.
 
 ## Views, selection, bulk actions and the Trash
 
