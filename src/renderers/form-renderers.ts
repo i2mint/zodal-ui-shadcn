@@ -5,7 +5,7 @@
  */
 
 import React from 'react';
-import { PRIORITY } from '@zodal/ui';
+import { PRIORITY, closedChoice, selectedValue } from '@zodal/ui';
 import type { RendererEntry } from '@zodal/ui';
 import type { FormFieldProps } from '../types.js';
 import { GhostSlider } from '../components/ghost-slider.js';
@@ -206,13 +206,8 @@ function SelectInput({ field, config, error, idPrefix }: FormFieldProps) {
       id: fid,
       value: String(field.value ?? ''),
       onChange: (e: any) => {
-        const value: string = e.target.value;
-        // Write the option's `raw` back: a numeric choice must stay a number.
-        // (`raw` is not in the published @zodal/ui 0.2.0 types, hence the structural cast.)
-        const option = ((config.options ?? []) as { value: string; raw?: unknown }[]).find((o) => o.value === value);
-        if (option) field.onChange(option.raw ?? option.value);
-        // The placeholder: clearing an optional field means no value, not ''.
-        else field.onChange(value === '' && !config.required ? undefined : value);
+        // A numeric or boolean choice stays a number or boolean; the placeholder clears an optional field.
+        field.onChange(selectedValue(config, e.target.value));
       },
       required: config.required,
       disabled: config.disabled,
@@ -427,9 +422,9 @@ export const formRenderers: RendererEntry<React.ComponentType<FormFieldProps>>[]
     renderer: CheckboxInput,
     name: 'CheckboxInput',
   },
-  // Closed choice (enum, literal, union of literals): the form config says `select`, see formFieldAffordance
+  // Closed choice (enum, literal, union of literals): the form config says `select`, see formFieldAffordance (@zodal/ui)
   {
-    tester: (field, ctx) => ctx.mode === 'form' && (field.editWidget === 'select' || field.zodType === 'enum') ? PRIORITY.DEFAULT : -1,
+    tester: (field, ctx) => ctx.mode === 'form' && (field.editWidget === 'select' || closedChoice()(field, ctx) >= 0) ? PRIORITY.DEFAULT : -1,
     renderer: SelectInput,
     name: 'SelectInput',
   },
