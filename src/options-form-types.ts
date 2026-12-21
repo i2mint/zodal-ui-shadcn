@@ -1,8 +1,7 @@
 /**
  * The shape of `@zodal/ui`'s `OptionsFormField` (from `toOptionsFormConfig`, i2mint/zodal#26),
- * declared here structurally because the `@zodal/ui` on npm this package builds against
- * predates it; any object of this shape works. Once a `@zodal/ui` with `toOptionsFormConfig`
- * is published, this becomes a re-export of its type (same name).
+ * declared here structurally; any object of this shape works. `@zodal/ui` 0.2.7 exports its own
+ * `OptionsFormField`; adopting it here is a follow-up.
  */
 
 import type { ResolvedFieldAffordance } from '@zodal/core';

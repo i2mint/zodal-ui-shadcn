@@ -37,9 +37,10 @@ export { fieldHistoryOf, DEFAULT_HISTORY_MAX } from './history-types.js';
 export type { FieldHistoryStore, HistoryEntry, HistoryReason, ResolvedFieldHistory } from './history-types.js';
 export { CollectionView, ListItem, GridCard, itemId, loadFeedbackOf } from './renderers/view-renderers.js';
 export type { ItemViewProps, CollectionViewProps, ValueRenderer, ViewLoadStatus, ReorderOptions, ItemReorder } from './renderers/view-renderers.js';
-export { groupItems, groupId } from './group-items.js';
-export type { ItemGroup, GroupItemsOptions } from './group-items.js';
-export type { ViewConfig, ViewFieldConfig, ViewGroupConfig, ViewOperationConfig } from './view-types.js';
+export { groupItems, groupId } from '@zodal/ui';
+// The list-or-grid ViewConfig these components draw; @zodal/ui's own ViewConfig also has a kanban kind.
+export type { ViewConfig } from './renderers/view-renderers.js';
+export type { ItemGroup, GroupItemsOptions, ViewFieldConfig, ViewGroupConfig, ViewOperationConfig } from '@zodal/ui';
 export { GhostSlider, thumbLeft, thumbGripStyle, valuePercent, snapToStep, DEFAULT_THUMB_SIZE_PX, SLIDER_TOUCH_TARGET_PX, SLIDER_TOUCH_SLOP_PX } from './components/ghost-slider.js';
 export type { GhostSliderProps } from './components/ghost-slider.js';
 export { sliderRange, SLIDER_DEFAULTS, hasLineBreak, GROWN_TEXT_MAX_ROWS } from './renderers/form-renderers.js';
