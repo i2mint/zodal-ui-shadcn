@@ -279,6 +279,18 @@ describe('tag renderers in the registry', () => {
   });
 });
 
+describe('range-slider filter tester', () => {
+  const winnerOf = (extra: object, mode: 'filter' | 'form') =>
+    createShadcnRegistry().explain(mockField({ zodType: 'number', filterable: 'range', ...extra } as any), { mode }).filter((r: any) => r.score > 0).sort((a: any, b: any) => b.score - a.score)[0]?.name;
+  it('filterWidget wins over editWidget', () => {
+    expect(winnerOf({ filterWidget: 'select', editWidget: 'range-slider' }, 'filter')).not.toBe('RangeSliderFilter');
+    expect(winnerOf({ filterWidget: 'range-slider' }, 'filter')).toBe('RangeSliderFilter');
+  });
+  it('does not apply in form mode', () => {
+    expect(winnerOf({ editWidget: 'range-slider' }, 'form')).not.toBe('RangeSliderFilter');
+  });
+});
+
 describe('createShadcnRegistry is a renderer set', () => {
   it('works with no options and exposes the resolved options', () => {
     const registry = createShadcnRegistry();

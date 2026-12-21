@@ -9,6 +9,10 @@
  *   labelled with the values found there.
  */
 
+// `quantilesOf` lives in @zodal/ui (it also stays finite when the data spans more than Number.MAX_VALUE);
+// re-exported so existing imports keep working.
+export { quantilesOf } from '@zodal/ui';
+
 export interface SliderTick {
   /** Where the tick sits, 0 to 1. */
   position: number;
@@ -111,16 +115,4 @@ export function quantileScale(
 
   const ticks = tickPercentiles.map((p) => ({ position: p / 100, value: toValue(p / 100), percentile: p }));
   return { kind: 'quantile', min: q[0], max: q[k], toPosition, toValue, ticks };
-}
-
-/** `count + 1` quantiles of `values` (linear interpolation, NaN ignored): the input of {@link quantileScale}. */
-export function quantilesOf(values: Iterable<number>, count = 100): number[] {
-  if (!(Number.isInteger(count) && count >= 1)) throw new Error('quantilesOf needs a whole count >= 1');
-  const sorted = Array.from(values).filter((v) => Number.isFinite(v)).sort((x, y) => x - y);
-  if (!sorted.length) return [];
-  return Array.from({ length: count + 1 }, (_, i) => {
-    const x = (i / count) * (sorted.length - 1);
-    const j = Math.floor(x);
-    return j + 1 < sorted.length ? sorted[j] + (x - j) * (sorted[j + 1] - sorted[j]) : sorted[j];
-  });
 }
