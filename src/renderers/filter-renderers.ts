@@ -3,8 +3,8 @@
  */
 
 import React from 'react';
-import { PRIORITY } from '@zodal/ui';
-import type { RendererEntry } from '@zodal/ui';
+import { PRIORITY, filterWidgetIs } from '@zodal/ui';
+import type { RendererEntry, FilterFieldConfig } from '@zodal/ui';
 import type { FilterFieldProps } from '../types.js';
 import { GhostRangeSliderField, type RangeValue } from '../components/ghost-range-slider.js';
 import { linearScale, quantileScale, type SliderScale } from '../components/slider-scale.js';
@@ -91,12 +91,10 @@ function RangeFilter({ field, config }: FilterFieldProps) {
 /**
  * The scale a range-slider filter uses, read from its config: `quantiles` (the data's
  * percentiles, see `quantilesOf`) give a percentile-laid-out track; otherwise `bounds` give a
- * linear one. `FilterFieldConfig` does not carry `quantiles` yet (a typed field is proposed in
- * i2mint/zodal), so it is read the way `sliderRange` reads form bounds. Null when neither is
+ * linear one (both typed fields of `FilterFieldConfig`). Null when neither is
  * usable (unusable quantiles fall back to the bounds rather than break the filter panel).
  */
-export function rangeSliderScale(config: object): SliderScale | null {
-  const c = config as { quantiles?: number[]; bounds?: { min?: number; max?: number } };
+export function rangeSliderScale(c: Pick<FilterFieldConfig, 'quantiles' | 'bounds'>): SliderScale | null {
   if (Array.isArray(c.quantiles) && c.quantiles.length >= 2) {
     try {
       return quantileScale(c.quantiles);
@@ -193,12 +191,12 @@ export const filterRenderers: RendererEntry<React.ComponentType<FilterFieldProps
     renderer: SelectFilter,
     name: 'MultiSelectFilter',
   },
-  // Range filter as a two-thumb slider: opt in with filterWidget (or editWidget) 'range-slider'
+  // Range filter as a two-thumb slider: opt in with filterWidget (or editWidget) 'range-slider' (filterWidgetIs)
   {
     tester: (field, ctx) =>
       ctx.mode === 'filter' &&
       (field as any).filterable === 'range' &&
-      ((field as any).filterWidget ?? (field as any).editWidget) === 'range-slider'
+      filterWidgetIs('range-slider')(field, ctx) >= 0
         ? PRIORITY.LIBRARY
         : -1,
     renderer: RangeSliderFilter,
