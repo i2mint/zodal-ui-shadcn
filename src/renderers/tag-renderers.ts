@@ -3,7 +3,7 @@
  * chip filter for `contains` filters, and a chip cell with "+N" overflow.
  *
  * The decisions (what a draft means, which options match, how suggestion requests
- * are paced, what the filter emits) live in `../tag-logic.ts`; these components
+ * are paced, what the filter emits) live in `@zodal/ui` (`resolveDraft`, `toContainsFilter`, ...); these components
  * are views over it, styled with shadcn/Tailwind tokens. Suggestions come from
  * `context.suggest` (a `SuggestionSource` the app injects), so no renderer imports
  * a store.
@@ -21,6 +21,7 @@
 
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { SuggestionSource, VocabularyOption } from '@zodal/ui';
+import type { FilterExpression } from '@zodal/core';
 import type { CellProps, FilterFieldProps, FormFieldProps } from '../types.js';
 import { errorAria, errorMessage, fieldId } from '../field-error.js';
 import { cellLabel } from '../cell-label.js';
@@ -425,28 +426,53 @@ export const TagInput = createTagInput();
 // Filter: chip filter
 // ============================================================================
 
+/** How a chip filter combines its chips: `any` is OR (`contains`), `all` is AND (`containsAll`). */
+export type ChipFilterMatch = 'any' | 'all';
+
+/** The connective said in words for `containsAll` (`TagMessages.anyOf` covers OR); override it via `allOf`. Same wording as @zodal/ui-vanilla. */
+export const DEFAULT_ALL_OF_CAPTION = 'has all of';
+
 /**
- * A chip filter for `contains` on an array field. Emits an `arrayContainsAny`
- * `FilterCondition` (or `undefined` when nothing is selected) through
- * `field.onChange`; see `toContainsFilter`. With `match: 'all'` (`containsAll`) it emits
- * the bare array of selected values instead (AND). Up to `maxToggleOptions` options
+ * What an AND chip filter emits: one `arrayContains` per chip under `and` (a single chip is
+ * just the condition), or `undefined` when nothing is selected. Only operators every store
+ * adapter knows, so the AND needs no operator of its own. Same shape as @zodal/ui-vanilla.
+ */
+export function toContainsAllFilter(field: string, values: readonly unknown[]): FilterExpression | undefined {
+  if (values.length === 0) return undefined;
+  const conditions = values.map((value): FilterExpression => ({ field, operator: 'arrayContains', value }));
+  return conditions.length === 1 ? conditions[0] : { and: conditions };
+}
+
+/** Read an AND chip filter's selection back: what `toContainsAllFilter` emitted, or anything `fromContainsFilter` reads. */
+export function fromContainsAllFilter(value: unknown): unknown[] {
+  const conditions = (value as { and?: unknown } | null)?.and;
+  if (Array.isArray(conditions)) {
+    // Only plain conditions count: anything else (a nested or/and) is not this widget's value.
+    return conditions.flatMap((c) => (c && typeof c === 'object' && 'operator' in c ? fromContainsFilter(c) : []));
+  }
+  return fromContainsFilter(value);
+}
+
+/**
+ * A chip filter for `contains` (any of the chips) or `containsAll` (all of them) on an array
+ * field. Emits a `FilterExpression` (or `undefined` when nothing is selected) through
+ * `field.onChange`; see `toContainsFilter` and `toContainsAllFilter`. Unless `match` fixes it,
+ * the field's own filter type decides (`containsAll` is AND). Up to `maxToggleOptions` options
  * show as toggle chips (`<button aria-pressed>`); more options, or none (free
  * text and `suggest`), give a type-ahead chip input.
  */
 export function createChipFilter(
   settings: Partial<TagSettings> = {},
-  { match = 'any', allOf = 'is all of' }: { match?: 'any' | 'all'; allOf?: string } = {},
+  { match, allOf = DEFAULT_ALL_OF_CAPTION }: { match?: ChipFilterMatch; allOf?: string } = {},
 ) {
   const s = resolveTagSettings(settings);
-  const all = match === 'all';
   return function ChipFilter({ field, config, context }: FilterFieldProps) {
     const captionId = useId();
-    const values = fromContainsFilter(field.value);
-    // `any` (filterable 'contains'): OR, a ready `arrayContainsAny` condition. `all` ('containsAll'):
-    // AND; the store has no such operator, so the value is the bare array a column filter
-    // (`arrIncludesAll`, what toColumnDefs sets) wants, or undefined when nothing is selected.
+    // Unless fixed by the factory, the field's own filter type decides: `containsAll` is AND.
+    const all = (match ?? ((config as { filterType?: string }).filterType === 'containsAll' ? 'all' : 'any')) === 'all';
+    const values = (all ? fromContainsAllFilter : fromContainsFilter)(field.value);
     const emit = (next: readonly unknown[]) =>
-      field.onChange(all ? (next.length ? [...next] : undefined) : toContainsFilter(config.name, next));
+      field.onChange((all ? toContainsAllFilter : toContainsFilter)(config.name, next));
     const options = config.options ?? [];
     // Say the connective in words, at the point of use (faceted-filter-ux).
     const caption = h('span', { id: captionId, className: CLASSES.caption }, `${config.label} ${all ? allOf : s.messages.anyOf}`);
@@ -486,7 +512,7 @@ export function createChipFilter(
 }
 
 export const ChipFilter = createChipFilter();
-/** The chip filter for `filterable: 'containsAll'`: every selected value must be present (AND). */
+/** The chip filter for `filterable: 'containsAll'`: every selected value must be present (AND). Fixed to AND whatever the config says. */
 export const ChipFilterAll = createChipFilter({}, { match: 'all' });
 
 // ============================================================================

@@ -84,6 +84,9 @@ export {
   TagInput,
   ChipFilter,
   ChipFilterAll,
+  toContainsAllFilter,
+  fromContainsAllFilter,
+  DEFAULT_ALL_OF_CAPTION,
   ChipCell,
 } from './renderers/tag-renderers.js';
 export {
