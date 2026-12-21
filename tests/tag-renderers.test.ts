@@ -2,7 +2,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import React, { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import type { FormFieldConfig, FilterFieldConfig, ColumnConfig, RendererContext } from '@zodal/ui';
-import { createTagInput, createChipFilter, createChipCell, TagInput, ChipFilter, ChipCell } from '../src/index.js';
+import { createTagInput, createChipFilter, createChipCell, TagInput, ChipFilter, ChipFilterAll, ChipCell } from '../src/index.js';
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 const h = React.createElement;
@@ -359,6 +359,30 @@ function renderFilter(config: Partial<FilterFieldConfig>, value: unknown = undef
   const root = render(h(Holder, { Component, initial: value, config: filterConfig(config), context, onChange }));
   return { root, onChange };
 }
+
+describe('ChipFilterAll (containsAll)', () => {
+  const opts = [{ label: 'Red', value: 'red' }, { label: 'Blue', value: 'blue' }];
+
+  it('says "all of" and emits the bare array of selected values (AND), undefined when empty', () => {
+    const { root, onChange } = renderFilter({ options: opts, filterType: 'containsAll' as any }, undefined, undefined, ChipFilterAll);
+    expect(root.querySelector('[role="group"]')!.textContent).toContain('Tags is all of');
+    const [red, blue] = [...root.querySelectorAll<HTMLButtonElement>('button')];
+    click(red);
+    click(blue);
+    expect(onChange).toHaveBeenLastCalledWith(['red', 'blue']);
+    expect(blue.getAttribute('aria-pressed')).toBe('true');
+    click(red);
+    click(blue);
+    expect(onChange).toHaveBeenLastCalledWith(undefined);
+  });
+
+  it('reads a bare array back', () => {
+    const { root } = renderFilter({ options: opts }, ['blue'], undefined, ChipFilterAll);
+    const [red, blue] = [...root.querySelectorAll('button')];
+    expect(red.getAttribute('aria-pressed')).toBe('false');
+    expect(blue.getAttribute('aria-pressed')).toBe('true');
+  });
+});
 
 describe('ChipFilter', () => {
   const opts = [{ label: 'Red', value: 'red' }, { label: 'Blue', value: 'blue' }];

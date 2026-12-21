@@ -150,6 +150,7 @@ describe('which renderer wins, per mode (pinned)', () => {
     ['filter', { zodType: 'boolean', filterable: 'boolean' }, 'BooleanFilter'],
     // filterable values as inference produces them (zodal core inference.ts)
     ['filter', { zodType: 'array', filterable: 'contains' }, 'ChipFilter'],
+    ['filter', { zodType: 'array', filterable: 'containsAll' }, 'ChipFilterAll'],
     ['filter', { zodType: 'set', filterable: 'contains' }, 'TextFilter (fallback)'],
     ['filter', { zodType: 'tuple', filterable: 'contains' }, 'TextFilter (fallback)'],
     ['filter', { zodType: 'bigint', filterable: 'range' }, 'RangeFilter'],

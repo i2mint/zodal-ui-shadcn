@@ -42,7 +42,7 @@ import {
   type SuggestionState,
   type TagOption,
   type TagSettings,
-} from '../tag-logic.js';
+} from '@zodal/ui';
 
 const h = React.createElement;
 
@@ -428,19 +428,28 @@ export const TagInput = createTagInput();
 /**
  * A chip filter for `contains` on an array field. Emits an `arrayContainsAny`
  * `FilterCondition` (or `undefined` when nothing is selected) through
- * `field.onChange`; see `toContainsFilter`. Up to `maxToggleOptions` options
+ * `field.onChange`; see `toContainsFilter`. With `match: 'all'` (`containsAll`) it emits
+ * the bare array of selected values instead (AND). Up to `maxToggleOptions` options
  * show as toggle chips (`<button aria-pressed>`); more options, or none (free
  * text and `suggest`), give a type-ahead chip input.
  */
-export function createChipFilter(settings: Partial<TagSettings> = {}) {
+export function createChipFilter(
+  settings: Partial<TagSettings> = {},
+  { match = 'any', allOf = 'is all of' }: { match?: 'any' | 'all'; allOf?: string } = {},
+) {
   const s = resolveTagSettings(settings);
+  const all = match === 'all';
   return function ChipFilter({ field, config, context }: FilterFieldProps) {
     const captionId = useId();
     const values = fromContainsFilter(field.value);
-    const emit = (next: readonly unknown[]) => field.onChange(toContainsFilter(config.name, next));
+    // `any` (filterable 'contains'): OR, a ready `arrayContainsAny` condition. `all` ('containsAll'):
+    // AND; the store has no such operator, so the value is the bare array a column filter
+    // (`arrIncludesAll`, what toColumnDefs sets) wants, or undefined when nothing is selected.
+    const emit = (next: readonly unknown[]) =>
+      field.onChange(all ? (next.length ? [...next] : undefined) : toContainsFilter(config.name, next));
     const options = config.options ?? [];
     // Say the connective in words, at the point of use (faceted-filter-ux).
-    const caption = h('span', { id: captionId, className: CLASSES.caption }, `${config.label} ${s.messages.anyOf}`);
+    const caption = h('span', { id: captionId, className: CLASSES.caption }, `${config.label} ${all ? allOf : s.messages.anyOf}`);
     const group = (...children: React.ReactNode[]) =>
       h('div', { role: 'group', 'aria-labelledby': captionId, className: 'flex flex-wrap items-center gap-1' }, caption, ...children);
 
@@ -477,6 +486,8 @@ export function createChipFilter(settings: Partial<TagSettings> = {}) {
 }
 
 export const ChipFilter = createChipFilter();
+/** The chip filter for `filterable: 'containsAll'`: every selected value must be present (AND). */
+export const ChipFilterAll = createChipFilter({}, { match: 'all' });
 
 // ============================================================================
 // Cell: chips with overflow

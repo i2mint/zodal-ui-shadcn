@@ -67,7 +67,7 @@ console.table(scores);
 | `RangeFilter` | `range` | Min/max numeric range |
 | `BooleanFilter` | `boolean` | Yes/No/All dropdown |
 | `ChipFilter` | `contains` on an `array` | Toggle chips ("Tags is any of"), or a type-ahead when options are many or absent; emits `arrayContainsAny` |
-
+| `ChipFilterAll` | `containsAll` on an `array` | The same chips ("Tags is all of"); every selected value must be present (AND). Emits the bare array of values, what the column filter `arrIncludesAll` reads (the store has no AND-membership operator) |
 ## Tag fields
 
 An array field gets chips in all three modes: `TagInput` in forms (`toFormConfig` gives it `type: 'tags'`), `ChipFilter` for its `contains` filter, and `ArrayCell` (chips with "+N") in tables. Pass the render context to the component so `context.suggest` reaches it:
