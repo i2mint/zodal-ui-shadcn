@@ -2,7 +2,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import React, { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import type { FormFieldConfig, FilterFieldConfig, ColumnConfig, RendererContext } from '@zodal/ui';
-import { createTagInput, createChipFilter, createChipCell, TagInput, ChipFilter, ChipCell } from '../src/index.js';
+import { createTagInput, createChipFilter, createChipCell, TagInput, ChipFilter, ChipFilterAll, ChipCell, toContainsAllFilter, fromContainsAllFilter } from '../src/index.js';
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 const h = React.createElement;
@@ -359,6 +359,50 @@ function renderFilter(config: Partial<FilterFieldConfig>, value: unknown = undef
   const root = render(h(Holder, { Component, initial: value, config: filterConfig(config), context, onChange }));
   return { root, onChange };
 }
+
+describe('ChipFilterAll (containsAll)', () => {
+  const opts = [{ label: 'Red', value: 'red' }, { label: 'Blue', value: 'blue' }];
+  const cond = (value: string) => ({ field: 'tags', operator: 'arrayContains', value });
+
+  it('says "has all of" and emits one arrayContains per chip under and (a single chip is the bare condition)', () => {
+    const { root, onChange } = renderFilter({ options: opts, filterType: 'containsAll' as any }, undefined, undefined, ChipFilterAll);
+    expect(root.querySelector('[role="group"]')!.textContent).toContain('Tags has all of');
+    const [red, blue] = [...root.querySelectorAll<HTMLButtonElement>('button')];
+    click(red);
+    expect(onChange).toHaveBeenLastCalledWith(cond('red'));
+    click(blue);
+    expect(onChange).toHaveBeenLastCalledWith({ and: [cond('red'), cond('blue')] });
+    expect(blue.getAttribute('aria-pressed')).toBe('true');
+    click(red);
+    click(blue);
+    expect(onChange).toHaveBeenLastCalledWith(undefined);
+  });
+
+  it('reads back what it emitted, a single condition, and an OR condition', () => {
+    for (const value of [{ and: [cond('red'), cond('blue')] }, cond('blue'), { field: 'tags', operator: 'arrayContainsAny', value: ['blue'] }]) {
+      const { root } = renderFilter({ options: opts }, value, undefined, ChipFilterAll);
+      const [red, blue] = [...root.querySelectorAll('button')];
+      expect(blue.getAttribute('aria-pressed')).toBe('true');
+      expect(red.getAttribute('aria-pressed')).toBe(JSON.stringify(value).includes('red') ? 'true' : 'false');
+    }
+  });
+
+  it('ChipFilter takes AND from the field\'s filterType, and round-trips through the type-ahead', () => {
+    const many = Array.from({ length: 20 }, (_, i) => ({ label: `Tag ${i}`, value: `t${i}` }));
+    const { root, onChange } = renderFilter({ options: many, filterType: 'containsAll' as any });
+    expect(root.querySelector('[role="group"]')!.textContent).toContain('has all of');
+    const input = root.querySelector<HTMLInputElement>('[role="combobox"]')!;
+    type(input, 'tag 3');
+    key(input, 'Enter');
+    expect(onChange).toHaveBeenLastCalledWith({ field: 'tags', operator: 'arrayContains', value: 't3' });
+  });
+
+  it('exports the AND value helpers', () => {
+    expect(toContainsAllFilter('tags', [])).toBeUndefined();
+    expect(fromContainsAllFilter(toContainsAllFilter('tags', ['a', 'b']))).toEqual(['a', 'b']);
+    expect(fromContainsAllFilter({ and: [{ or: [] }, cond('x')] })).toEqual(['x']);
+  });
+});
 
 describe('ChipFilter', () => {
   const opts = [{ label: 'Red', value: 'red' }, { label: 'Blue', value: 'blue' }];

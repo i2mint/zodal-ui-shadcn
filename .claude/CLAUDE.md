@@ -13,7 +13,6 @@ src/
   registry.ts          — createShadcnRegistry() factory
   options-form-types.ts — Structural OptionsFormField + optionsFieldAffordance (structural; `@zodal/ui` exports its own OptionsFormField, adoption is a follow-up)
   cell-label.ts        — cellLabel: a cell's option label (scalar cells and array chips)
-  tag-logic.ts         — Framework-free tag logic: draft resolution, option matching, the contains-filter value, suggestion pacing (mirrored in ui-vanilla; keep the copies identical)
   components/
     ghost-slider.ts    — GhostSlider: native range input + ghost thumb at the saved value (editWidget 'slider')
   renderers/
@@ -26,7 +25,6 @@ src/
     content-renderers.ts — ContentRef cell (link / image thumbnail) and file-upload form field
 tests/
   registry.test.ts     — Registry resolution tests (pinned winners per mode; no winner changes for non-array fields)
-  tag-logic.test.ts    — Tag logic (draft resolution, filter value, suggestion pacing)
   tag-renderers.test.ts — Tag widgets rendered with react-dom/client + act in jsdom (keyboard, ARIA, suggest, raw values, overflow)
   browser/             — `pnpm test:browser`: layout checks in headless Chromium (playwright-core), not in CI
 ```
@@ -38,7 +36,7 @@ tests/
 - **Plain HTML baseline**: Current renderers use plain HTML elements; replace with actual shadcn/ui components as needed
 - **Escape hatches**: Users can override any renderer by registering a higher-priority entry
 - **Props = `FieldRenderProps` with `field` as the binding**: form/filter components get `{ field: { value, onChange }, config, context?, affordance? }`. `@zodal/ui`'s `FieldRenderProps.field` is the affordance, which collides with this package's binding; renaming it would break callers, so the affordance travels as `affordance` and `context` (carrying `suggest`) is optional
-- **Tag widgets**: controlled inputs; several commits in one event (a paste) report one `onChange`; typed text survives refusal, error and blur; the chip filter always emits an `arrayContainsAny` `FilterCondition` (OR within the field, equal to `arrayContains` for one value, a value shape that never flips)
+- **Tag widgets**: controlled inputs; several commits in one event (a paste) report one `onChange`; typed text survives refusal, error and blur; the chip filter emits an `arrayContainsAny` `FilterCondition` for `contains` (OR within the field, equal to `arrayContains` for one value, a value shape that never flips) and `{ and: [arrayContains…] }` for `containsAll` (a single chip is the bare condition; `ChipFilterAll`, same shape as ui-vanilla)
 - **Tests without @testing-library**: `react-dom/client` `createRoot` + `act` from `react`, `IS_REACT_ACT_ENVIRONMENT = true`; set input values through the native `value` setter before dispatching `input` so React's onChange fires
 - **Known quirk, left as is**: the cell fallback (`() => FALLBACK`) matches every mode, so fields with no form/filter renderer of their own resolve to `TextCell (fallback)` in form/filter mode; `tests/registry.test.ts` pins it
 

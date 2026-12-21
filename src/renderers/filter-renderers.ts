@@ -8,7 +8,7 @@ import type { RendererEntry, FilterFieldConfig } from '@zodal/ui';
 import type { FilterFieldProps } from '../types.js';
 import { GhostRangeSliderField, type RangeValue } from '../components/ghost-range-slider.js';
 import { linearScale, quantileScale, type SliderScale } from '../components/slider-scale.js';
-import { ChipFilter } from './tag-renderers.js';
+import { ChipFilter, ChipFilterAll } from './tag-renderers.js';
 
 function TextFilter({ field, config }: FilterFieldProps) {
   return React.createElement('input', {
@@ -222,5 +222,12 @@ export const filterRenderers: RendererEntry<React.ComponentType<FilterFieldProps
       ctx.mode === 'filter' && (field as any).filterable === 'contains' && field.zodType === 'array' ? PRIORITY.DEFAULT : -1,
     renderer: ChipFilter,
     name: 'ChipFilter',
+  },
+  // `containsAll` on an array: the same chips, every selected value required (AND).
+  {
+    tester: (field, ctx) =>
+      ctx.mode === 'filter' && (field as any).filterable === 'containsAll' && field.zodType === 'array' ? PRIORITY.DEFAULT : -1,
+    renderer: ChipFilterAll,
+    name: 'ChipFilterAll',
   },
 ];
