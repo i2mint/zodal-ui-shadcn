@@ -15,14 +15,12 @@
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
-import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { build } from 'tsup';
-import { compile } from 'tailwindcss';
 import { chromium } from 'playwright-core';
+import { TOKENS, classesOf, setOf, tailwind, themeOf } from './theme.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const require = createRequire(import.meta.url);
 const out = mkdtempSync(join(tmpdir(), 'zodal-tokens-'));
 let browser;
 let failures = 0;
@@ -31,33 +29,9 @@ const check = (ok, message) => {
   if (!ok) failures += 1;
 };
 
-/** The shadcn/ui theme tokens, and two sets of values for them (every value distinct). */
-const TOKENS = [
-  'background', 'foreground', 'muted', 'muted-foreground', 'accent', 'accent-foreground', 'primary', 'primary-foreground',
-  'secondary', 'secondary-foreground', 'destructive', 'destructive-foreground', 'popover', 'popover-foreground',
-  'card', 'card-foreground', 'border', 'input', 'ring',
-];
-const setOf = (base) => Object.fromEntries(TOKENS.map((t, i) => [t, `rgb(${base}, ${10 + i * 12}, ${250 - i * 11})`]));
+/** Two sets of values for the theme tokens. */
 const SETS = { a: setOf(20), b: setOf(200) };
-const declare = (set) => TOKENS.map((t) => `--${t}: ${set[t]};`).join(' ');
-// The shadcn (Tailwind v4) mapping: utilities read the tokens; borders take --border by default.
-const THEME = `@import "tailwindcss";
-@theme inline { ${TOKENS.map((t) => `--color-${t}: var(--${t});`).join(' ')} --radius-sm: calc(var(--radius) - 4px); --radius-md: calc(var(--radius) - 2px); --radius-lg: var(--radius); }
-:root { --radius: 0.5rem; ${declare(SETS.a)} }
-:root.b { ${declare(SETS.b)} }
-@layer base { * { border-color: var(--border); outline-color: var(--ring); } body { background: var(--background); color: var(--foreground); } }`;
-
-/** Tailwind compiled for the given class names (its own stylesheets loaded from node_modules). */
-async function tailwind(candidates) {
-  const compiler = await compile(THEME, {
-    base: here,
-    loadStylesheet: async (id, base) => {
-      const path = id === 'tailwindcss' ? require.resolve('tailwindcss/index.css') : require.resolve(id, { paths: [base] });
-      return { path, base: dirname(path), content: readFileSync(path, 'utf8') };
-    },
-  });
-  return compiler.build(candidates);
-}
+const THEME = themeOf(SETS.a, { b: SETS.b });
 
 /** Every element's shown colours: [selector path, property, value], transparent ones left out. */
 const readColours = () => {
@@ -158,14 +132,14 @@ try {
   const compiled = new Set();
   /** Compile the classes on the page that no earlier state had. */
   const style = async () => {
-    const classes = await page.evaluate(() => [...new Set([...document.querySelectorAll('[class]')].flatMap((e) => [...e.classList]))]);
+    const classes = await classesOf(page);
     if (classes.every((c) => compiled.has(c))) return;
     classes.forEach((c) => compiled.add(c));
     await page.evaluate((css) => {
       const el = document.querySelector('style[data-tokens]') ?? document.head.appendChild(document.createElement('style'));
       el.setAttribute('data-tokens', '');
       el.textContent = css;
-    }, await tailwind([...compiled]));
+    }, await tailwind(THEME, [...compiled]));
   };
   const under = async (set) => {
     await page.evaluate((s) => document.documentElement.classList.toggle('b', s === 'b'), set);

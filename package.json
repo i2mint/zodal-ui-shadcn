@@ -24,7 +24,7 @@
     "prepublishOnly": "pnpm build",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "test:browser": "node tests/browser/ghost-slider.browser.mjs && node tests/browser/ghost-range-slider.browser.mjs && node tests/browser/tokens.browser.mjs && node tests/browser/row-menu.browser.mjs"
+    "test:browser": "node tests/browser/ghost-slider.browser.mjs && node tests/browser/ghost-range-slider.browser.mjs && node tests/browser/tokens.browser.mjs && node tests/browser/row-menu.browser.mjs && node tests/browser/first-item.browser.mjs"
   },
   "peerDependencies": {
     "@zodal/core": "^0.2.7",
