@@ -75,7 +75,7 @@ export type { TrashViewProps } from './renderers/trash-view.js';
 export {
   IconButton, OperationBar, SelectionBar, Sheet, splitOperations, SWIPE_CLOSE_PX, BAR_MAX, NARROW_MAX_PX,
 } from './renderers/collection-primitives.js';
-export type { IconButtonProps, BarOperation, OperationBarProps, SelectionBarProps, SheetProps } from './renderers/collection-primitives.js';
+export type { IconButtonProps, BarMenuProps, BarOperation, OperationBarProps, SelectionBarProps, SheetProps } from './renderers/collection-primitives.js';
 export { RowMenu, MenuItem, MenuSeparator, NameInput, groupMenuOperations, MENU_EDGE_PX, MENU_Z_INDEX } from './renderers/row-menu.js';
 export type { RowMenuProps, RowMenuOperation, MenuItemProps, NameInputProps } from './renderers/row-menu.js';
 export {

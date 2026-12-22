@@ -59,10 +59,27 @@ describe('OperationBar', () => {
     const rm = c.querySelector('[aria-label=Delete]')!;
     expect(rm.textContent).toContain('Delete');
     click(c.querySelector('[data-role=more]'));
-    const items = Array.from(c.querySelectorAll('[role=menuitem]')).map((e) => e.textContent);
+    const items = Array.from(document.querySelectorAll('[role=menuitem]')).map((e) => e.textContent);
     expect(items).toEqual(['Gamma', 'Delta']);
-    click(c.querySelector('[role=menuitem]'));
+    click(document.querySelector('[role=menuitem][data-operation=c]'));
     expect(run).toEqual(['c']);
+  });
+  it('the "more" menu is outside the bar (nothing clips it), puts what deletes last, and shows a run pending', async () => {
+    let finish!: () => void;
+    const c = mount(h(OperationBar, {
+      operations: [{ name: 'rm', label: 'Delete', variant: 'destructive', placement: 'menu' }, { name: 'x', label: 'Export', placement: 'menu' }],
+      onRun: () => new Promise<void>((r) => { finish = r; }),
+    }));
+    const more = c.querySelector('[data-role=more]')!;
+    click(more);
+    expect(c.querySelector('[role=menu]')).toBeNull();
+    expect(Array.from(document.querySelectorAll('[role=menuitem]')).map((e) => e.textContent)).toEqual(['Export', 'Delete']);
+    expect(document.activeElement?.textContent).toBe('Export');
+    click(document.activeElement);
+    expect(document.querySelector('[role=menu]')).toBeNull();
+    expect(more.hasAttribute('data-pending')).toBe(true);
+    await act(async () => { finish(); });
+    expect(more.hasAttribute('data-pending')).toBe(false);
   });
   it('without an icon resolver every operation is drawn as its label (today\'s look)', () => {
     const c = mount(h(OperationBar, { operations: ops.slice(0, 2), onRun: () => {} }));
@@ -79,7 +96,7 @@ describe('SelectionBar', () => {
     click(c.querySelector('[data-role=close]'));
     expect(closed).toBe(1);
     click(c.querySelector('[data-role=more]'));
-    click(c.querySelector('[role=menuitem]'));
+    click(document.querySelector('[role=menuitem]'));
     expect(picked).toEqual(['all']);
   });
   it('renders nothing at zero', () => {

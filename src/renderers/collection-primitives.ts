@@ -13,6 +13,7 @@ import React from 'react';
 import { createPortal } from 'react-dom';
 import { usePress, PressIndicator, PRESS_CLASS } from '../press.js';
 import { useTap, ConfirmButton } from './confirm-button.js';
+import { RowMenu, type RowMenuProps } from './row-menu.js';
 
 const h = React.createElement;
 
@@ -129,24 +130,22 @@ export function splitOperations<T extends BarOperation>(ops: readonly T[], max: 
   return { bar, menu };
 }
 
-/** The overflow menu: a "more" icon button that opens a list of named actions. Escape or a pick closes it. */
-function MoreMenu({ items, onPick, label = 'More actions' }: { items: readonly { name: string; label: string; variant?: string }[]; onPick: (name: string) => unknown; label?: string }) {
-  const [open, setOpen] = React.useState(false);
-  if (items.length === 0) return null;
-  return h('span', { className: 'relative inline-flex', onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); } },
-    h(IconButton, { label, icon: '⋯', role: 'more', onPress: () => setOpen((o) => !o) }),
-    open ? h('div', { role: 'menu', 'data-role': 'menu', className: 'absolute right-0 top-full z-50 mt-1 flex min-w-40 flex-col rounded-md border bg-background p-1 shadow' },
-      items.map((it) => h('button', {
-        key: it.name, type: 'button', role: 'menuitem', 'data-operation': it.name, style: MENU_ITEM_STYLE,
-        className: `min-h-9 rounded px-2 py-1 text-left text-sm ${it.variant === 'destructive' ? 'text-destructive hover:bg-destructive/10' : 'hover:bg-accent'}`,
-        onClick: () => { setOpen(false); void onPick(it.name); },
-      }, it.label))) : null);
+/** What a bar passes on to its "more" menu: where it is mounted and how it is stacked (see {@link RowMenuProps}), and its button's name. */
+export type BarMenuProps = Pick<RowMenuProps, 'container' | 'zIndex' | 'label'>;
+
+/** The bar's overflow menu: a {@link RowMenu} of named actions (what removes something goes last). Nothing without one. */
+function MoreMenu({ items, onPick, menuProps }: { items: readonly { name: string; label: string; variant?: string }[]; onPick: (name: string) => unknown; menuProps?: BarMenuProps }) {
+  // The icons stay on the bar: an entry is its label.
+  const operations = items.map(({ name, label, variant }) => ({ name, label, variant }));
+  return items.length === 0 ? null : h(RowMenu, { label: 'More actions', ...menuProps, operations, onRun: (op) => onPick(op.name) });
 }
-const MENU_ITEM_STYLE = { minHeight: 36 } as React.CSSProperties;
 
 export interface OperationBarProps {
   operations: readonly BarOperation[];
-  /** Run an operation (the host handles confirmation / undo; see `confirm` on the operation). */
+  /**
+   * Run an operation (the host handles confirmation / undo; see `confirm` on the operation). Report a
+   * failure yourself: one picked from the "more" menu only marks its button `data-status="error"`.
+   */
   onRun: (op: BarOperation) => unknown;
   /** Resolve an operation's `icon` name to a node (`undefined`: no icon, the label is drawn). Default: no icons. */
   icons?: (name: string) => React.ReactNode | undefined;
@@ -154,6 +153,8 @@ export interface OperationBarProps {
   max?: number;
   /** Draw labels next to icons (when there is room). */
   showLabels?: boolean;
+  /** For the "more" menu, e.g. a `container` inside a focus trap that takes outside presses. */
+  menuProps?: BarMenuProps;
   className?: string;
 }
 
@@ -161,7 +162,7 @@ export interface OperationBarProps {
  * The collection's operations: the first few as icon buttons, the rest in a "more" menu.
  * A destructive operation is never an icon alone on the bar: it is drawn with its label.
  */
-export function OperationBar({ operations, onRun, icons, max = BAR_MAX, showLabels = false, className = 'flex items-center gap-1' }: OperationBarProps) {
+export function OperationBar({ operations, onRun, icons, max = BAR_MAX, showLabels = false, menuProps, className = 'flex items-center gap-1' }: OperationBarProps) {
   if (operations.length === 0) return null;
   const { bar, menu } = splitOperations(operations, max);
   return h('div', { role: 'toolbar', 'aria-label': 'Actions', 'data-zodal-operation-bar': '', className },
@@ -176,7 +177,7 @@ export function OperationBar({ operations, onRun, icons, max = BAR_MAX, showLabe
         variant: destructive ? 'destructive' : 'default', showLabel: showLabels || destructive,
       });
     }),
-    h(MoreMenu, { items: menu, onPick: (name) => onRun(operations.find((o) => o.name === name)!) }));
+    h(MoreMenu, { items: menu, menuProps, onPick: (name) => onRun(operations.find((o) => o.name === name)!) }));
 }
 
 export interface SelectionBarProps {
@@ -196,10 +197,12 @@ export interface SelectionBarProps {
   noun?: Noun;
   /** Draw every operation with its label (and refusal line), none as an icon or in the menu: the old `ActionBar`. */
   labelled?: boolean;
+  /** For the "more" menu, as on {@link OperationBarProps}. */
+  menuProps?: BarMenuProps;
 }
 
 /** The bar that replaces the {@link OperationBar} while items are selected: count, close, actions, select-all variants. */
-export function SelectionBar({ count, operations, onRun, onClose, selectAll = [], onSelectAll, icons, max, noun = { one: 'item', many: 'items' }, labelled = false }: SelectionBarProps) {
+export function SelectionBar({ count, operations, onRun, onClose, selectAll = [], onSelectAll, icons, max, noun = { one: 'item', many: 'items' }, labelled = false, menuProps }: SelectionBarProps) {
   if (count === 0) return null;
   // An operation that asks first or refuses part of the selection stays on the bar, drawn with its
   // label and its refusal line (a menu entry or an icon cannot show either); the rest split as before.
@@ -222,7 +225,7 @@ export function SelectionBar({ count, operations, onRun, onClose, selectAll = []
         ? h(ConfirmButton, { key: op.name, label: op.label, role: 'operation', run: () => onRun(op), className: destructive ? 'text-destructive' : '' })
         : h(IconButton, { key: op.name, label: op.label, icon, role: 'operation', onPress: () => onRun(op), variant: destructive ? 'destructive' : 'default', showLabel: destructive });
     }),
-    h(MoreMenu, { items: menuItems, onPick: pick }));
+    h(MoreMenu, { items: menuItems, menuProps, onPick: pick }));
 }
 
 export interface SheetProps {
