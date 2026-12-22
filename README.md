@@ -42,7 +42,7 @@ console.table(scores);
 | `BooleanCell` | `boolean` | Checkmark / cross |
 | `DateCell` | `date` | Localized date string |
 | `BadgeCell` | `enum` | Inline badge with variant |
-| `ArrayCell` | `array` | Chips, the first 3 shown, then a "+N" chip naming the rest |
+| `ArrayCell` | `array` and `set` | Chips, the first 3 shown, then a "+N" chip naming the rest |
 | `CurrencyCell` | number + `displayFormat: 'currency'` | USD currency format |
 
 ### Form Renderers (data entry)
@@ -59,6 +59,7 @@ console.table(scores);
 | `FieldsetInput` | `editWidget: 'fieldset'` (options forms) | A nested object's fields inside a `<fieldset>` |
 | `PasswordInput` | `editWidget: 'password'` (options forms) | Masked; never prefilled from a stored value |
 | `CodeNote` | `editWidget: 'code'` (options forms) | "Supplied in code" note, never an input |
+| `SetInput` | `set` | `TagInput`, writing a `Set`; read-only when the set holds objects or dates |
 | `TagInput` | `array` (`type: 'tags'`), or `editWidget: 'tags'` | Chip input: add with Enter or comma, remove with Backspace or a chip's button; options or `context.suggest` |
 
 ### Filter Renderers (data filtering)
@@ -74,7 +75,7 @@ console.table(scores);
 
 ## Tag fields
 
-An array field gets chips in all three modes: `TagInput` in forms (`toFormConfig` gives it `type: 'tags'`), `ChipFilter` for its `contains` filter, and `ArrayCell` (chips with "+N") in tables. Pass the render context to the component so `context.suggest` reaches it:
+An array field gets chips in all three modes, a `set` field in forms and tables: `TagInput` in forms (`toFormConfig` gives it `type: 'tags'`), `ChipFilter` for its `contains` filter, and `ArrayCell` (chips with "+N") in tables. Pass the render context to the component so `context.suggest` reaches it:
 
 ```tsx
 import { toFormConfig } from '@zodal/ui';
@@ -119,6 +120,8 @@ registry.register({
   name: 'TagInput (French)',
 });
 ```
+
+Add `|| field.zodType === 'set'` to the tester for `set` fields too.
 
 Form and filter components take `{ field: { value, onChange }, config, context?, affordance? }`: `@zodal/ui`'s `FieldRenderProps` with `field` kept as the value binding this package has always used (its `affordance` moves to `affordance`), so existing call sites keep working.
 

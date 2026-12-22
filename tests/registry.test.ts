@@ -132,7 +132,7 @@ describe('which renderer wins, per mode (pinned)', () => {
     ['cell', { zodType: 'enum' }, 'BadgeCell'],
     ['cell', { zodType: 'array' }, 'ArrayCell'],
     ['cell', { zodType: 'object' }, 'TextCell (fallback)'],
-    ['cell', { zodType: 'set' }, 'TextCell (fallback)'],
+    ['cell', { zodType: 'set' }, 'ArrayCell'],
     ['cell', { zodType: 'bigint' }, 'TextCell (fallback)'],
     ['form', { zodType: 'string' }, 'TextInput'],
     ['form', { zodType: 'number' }, 'NumberInput'],
@@ -141,7 +141,7 @@ describe('which renderer wins, per mode (pinned)', () => {
     ['form', { zodType: 'date' }, 'DateInput'],
     ['form', { zodType: 'array' }, 'TagInput'],
     ['form', { zodType: 'object' }, 'ReadOnlyInput (fallback)'],
-    ['form', { zodType: 'set' }, 'ReadOnlyInput (fallback)'],
+    ['form', { zodType: 'set' }, 'SetInput'],
     ['form', { zodType: 'bigint' }, 'BigIntInput'],
     ['filter', { zodType: 'string', filterable: 'search' }, 'TextFilter'],
     ['filter', { zodType: 'string', filterable: 'exact' }, 'TextFilter (fallback)'],
@@ -245,12 +245,12 @@ describe('tag renderers in the registry', () => {
   const FIELD_TYPES: Array<[string, unknown]> = [
     ['string', 'search'], ['number', 'range'], ['int', 'range'], ['float', 'range'], ['bigint', 'range'],
     ['boolean', 'boolean'], ['enum', 'select'], ['date', 'range'], ['object', false], ['record', false],
-    ['set', 'contains'], ['tuple', 'contains'], ['unknown', false],
+    ['tuple', 'contains'], ['unknown', false],
   ];
   const MODES = ['cell', 'form', 'filter'] as const;
   const winner = (f: ResolvedFieldAffordance, mode: (typeof MODES)[number]) => registry.explain(f, { mode })[0].name;
 
-  it('changes no winner for any non-array field', () => {
+  it('changes no winner for any field that is neither an array nor a set', () => {
     for (const [zodType, filterable] of FIELD_TYPES) {
       for (const mode of MODES) {
         const field = mockField({ zodType, filterable } as any);

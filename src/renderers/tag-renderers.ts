@@ -388,7 +388,7 @@ function TagCombobox(p: TagComboboxProps) {
 
 /**
  * A chip input for `type: 'tags'` form fields. Writes an array back through
- * `field.onChange`, with each option's `raw` (numbers stay numbers).
+ * `field.onChange` (a `Set` for a `z.set(...)` field), with each option's `raw` (numbers stay numbers).
  */
 export function createTagInput(settings: Partial<TagSettings> = {}) {
   const s = resolveTagSettings(settings);
@@ -412,7 +412,7 @@ export function createTagInput(settings: Partial<TagSettings> = {}) {
         required: config.required,
         placeholder: config.placeholder,
         settings: s,
-        onChange: (values) => field.onChange(values),
+        onChange: (values) => field.onChange(config.zodType === 'set' ? new Set(values) : values),
       }),
       errorMessage(fid, error),
       config.helpText ? h('p', { id: helpId, className: 'text-sm text-muted-foreground' }, config.helpText) : null,

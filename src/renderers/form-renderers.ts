@@ -5,7 +5,7 @@
  */
 
 import React from 'react';
-import { PRIORITY, selectedValue, optionKey } from '@zodal/ui';
+import { PRIORITY, selectedValue, optionKey, toValueList } from '@zodal/ui';
 import type { RendererEntry } from '@zodal/ui';
 import type { FormFieldProps } from '../types.js';
 import { GhostSlider } from '../components/ghost-slider.js';
@@ -318,8 +318,14 @@ function displayValue(value: unknown): string {
   }
 }
 
+/** Chips for a set of plain values. A set holding objects or dates is shown read-only: typed text is no value for it. */
+function SetInput(props: FormFieldProps) {
+  const plain = toValueList(props.field.value).every((v) => v === null || typeof v !== 'object');
+  return React.createElement(plain ? TagInput : ReadOnlyInput, props);
+}
+
 /**
- * Fallback for a field type with no form renderer of its own (object, set, bigint, ...).
+ * Fallback for a field type with no form renderer of its own (object, map, record, ...).
  * Read-only: an editable text box would write a string into a field of another type.
  */
 function ReadOnlyInput({ field, config, error, idPrefix }: FormFieldProps) {
@@ -457,5 +463,10 @@ export const formRenderers: RendererEntry<React.ComponentType<FormFieldProps>>[]
     },
     renderer: TagInput,
     name: 'TagInput',
+  },
+  {
+    tester: (field, ctx) => ctx.mode === 'form' && field.zodType === 'set' && !(field as any).editWidget ? PRIORITY.DEFAULT : -1,
+    renderer: SetInput,
+    name: 'SetInput',
   },
 ];
