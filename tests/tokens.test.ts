@@ -65,17 +65,32 @@ function withoutDocumented(text: string): string {
 }
 
 /** An arbitrary property that takes a colour, in a class (`[color:red]`, `[--tw-ring-color:red]`): not `[border-radius:4px]`. */
-const ARBITRARY_PROPERTY = /\[(?:--)?(?:[\w-]*color|background(?:-image)?|fill|stroke|border(?:-(?:top|right|bottom|left|inline|block|start|end))*|outline|[\w-]*shadow):(?!transparent\])[^\]\s]+\]/g;
+const ARBITRARY_PROPERTY = /\[(?:--)?(?:[\w-]*color|background(?:-image)?|fill|stroke|border(?:-(?:top|right|bottom|left|inline|block|start|end))*(?:-image(?:-source)?)?|outline|[\w-]*shadow):(?!transparent\])[^\]\s]+\]/g;
 /** An arbitrary property that may hold a colour or something else (`[text-decoration:underline]`, `[--gap:4px]`): its value is read. */
 const ARBITRARY_EITHER = /\[(?:text-decoration|--[\w-]+):([^\]\s]+)\]/g;
-/** The colour names a value may be written with. */
-const NAMED = /(?<![a-z-])(?:aqua|beige|black|blue|brown|coral|crimson|cyan|fuchsia|gold|gr[ae]y|green|indigo|ivory|khaki|lavender|lime|magenta|maroon|navy|olive|orange|orchid|pink|plum|purple|red|salmon|silver|tan|teal|tomato|turquoise|violet|white|yellow)(?![a-z-])/i;
+/** The CSS colour names. */
+const CSS_COLOURS = (
+  'aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet brown burlywood cadetblue chartreuse chocolate coral ' +
+  'cornflowerblue cornsilk crimson cyan darkblue darkcyan darkgoldenrod darkgray darkgreen darkgrey darkkhaki darkmagenta darkolivegreen darkorange ' +
+  'darkorchid darkred darksalmon darkseagreen darkslateblue darkslategray darkslategrey darkturquoise darkviolet deeppink deepskyblue dimgray dimgrey ' +
+  'dodgerblue firebrick floralwhite forestgreen fuchsia gainsboro ghostwhite gold goldenrod gray green greenyellow grey honeydew hotpink indianred indigo ' +
+  'ivory khaki lavender lavenderblush lawngreen lemonchiffon lightblue lightcoral lightcyan lightgoldenrodyellow lightgray lightgreen lightgrey lightpink ' +
+  'lightsalmon lightseagreen lightskyblue lightslategray lightslategrey lightsteelblue lightyellow lime limegreen linen magenta maroon mediumaquamarine ' +
+  'mediumblue mediumorchid mediumpurple mediumseagreen mediumslateblue mediumspringgreen mediumturquoise mediumvioletred midnightblue mintcream mistyrose ' +
+  'moccasin navajowhite navy oldlace olive olivedrab orange orangered orchid palegoldenrod palegreen paleturquoise palevioletred papayawhip peachpuff ' +
+  'peru pink plum powderblue purple rebeccapurple red rosybrown royalblue saddlebrown salmon sandybrown seagreen seashell sienna silver skyblue slateblue ' +
+  'slategray slategrey snow springgreen steelblue tan teal thistle tomato turquoise violet wheat white whitesmoke yellow yellowgreen ').trim();
+const NAMED = new RegExp(`(?<![a-z-])(?:${CSS_COLOURS.replace(/ /g, '|')})(?![a-z-])`, 'i');
+/** A custom property whose name says it holds a colour: pointing it at anything but a theme token is flagged. */
+const COLOUR_NAME = /^\[--[\w-]*(?:colou?r|border|background|fill|stroke|outline|shadow|brand)/;
 
 /** The classes of `text` that set a colour by an arbitrary property. */
 function arbitraryColours(text: string): string[] {
   const either = [...text.matchAll(ARBITRARY_EITHER)].filter((m) => {
-    const value = m[1]!.replace(/var\(--[\w-]+\)/g, '').replace(/_/g, ' ');
-    return NAMED.test(value) || value.match(LITERAL) !== null;
+    const tokens = new RegExp(`var\\(--(?:${THEME_TOKENS.join('|')})\\)`, 'g');
+    const value = m[1]!.replace(tokens, '').replace(/_/g, ' ');
+    const words = value.replace(/var\(--[\w-]+/g, '');
+    return NAMED.test(words) || value.match(LITERAL) !== null || (COLOUR_NAME.test(m[0]) && value.includes('var('));
   });
   return [...new Set([...(text.match(ARBITRARY_PROPERTY) ?? []), ...either.map((m) => m[0])])];
 }
@@ -200,6 +215,8 @@ describe('theme tokens', () => {
     for (const c of ['[touch-action:none]', '[key: string]', '[mask:none]', '[-webkit-tap-highlight-color:transparent]']) expect(c.match(ARBITRARY_PROPERTY), c).toBeNull();
     for (const c of ['[border-radius:4px]', '[border-width:1px]', '[border-collapse:collapse]', '[text-decoration:underline]', '[--gap:4px]', '[--x:var(--ring)]', '[--w:calc(100%-2px)]']) expect(arbitraryColours(c), c).toEqual([]);
     for (const c of ['[text-decoration:underline_red]', '[--brand:#fff]', '[--brand:rebeccapurple_1px_red]', '[--c:oklch(0.5_0.1_20)]', '[border-inline-start:1px_solid_red]']) expect(arbitraryColours(c), c).toEqual([c]);
+    for (const c of ['[border-image:linear-gradient(red,blue)_1]', '[border-image-source:linear-gradient(red,blue)]', '[--border-strong:hotpink]', '[--border-strong:var(--color-red-500)]', '[--border-strong:var(--brand)]', '[--brand:rebeccapurple]', '[--x:var(--color-red-500,#f00)]', '[--x:darkred]', '[text-decoration:underline_hotpink]']) expect(arbitraryColours(c), c).toEqual([c]);
+    for (const c of ['[--gap:var(--spacing)]', '[--border-width:1px]', '[--border-strong:var(--ring)]']) expect(arbitraryColours(c), c).toEqual([]);
     expect(strayWords("{ color: palette['danger'] }")).toEqual([]);
     expect(strayWords("{ color: 'error' === kind ? 'red' : 'inherit' }")).toEqual(['color: red']);
     expect(strayWords("{ color: ['red'] }")).toEqual(['color: red']);
