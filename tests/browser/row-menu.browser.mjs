@@ -1,7 +1,9 @@
 // Browser check for RowMenu inside a modal (i2mint/zodal-ui-shadcn#53): in headless Chromium, the
 // focus goes into the menu and the arrow keys move it, with Radix's own FocusScope around the row
 // (jsdom does not interrupt a focus change as a browser does, so it cannot show the trap pulling the
-// focus back) and in a native modal <dialog>, which makes the rest of the page inert.
+// focus back), also with React rooted at the document, and in a native modal <dialog>, which makes
+// the rest of the page inert. Then a bar's "more" menu in each overlay that could cover or displace
+// it: a high z-index, a popover, a dialog moved by a transform, a trap that takes outside presses.
 //
 // Run: pnpm test:browser (needs a Chromium for playwright-core).
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -26,9 +28,10 @@ try {
     noExternal: [/.*/], env: { NODE_ENV: 'production' }, silent: true, config: false, dts: false,
   });
   browser = await chromium.launch();
-  const page = await browser.newPage({ viewport: { width: 800, height: 600 } });
+  const script = readFileSync(join(out, 'page.global.js'), 'utf8');
+  let page = await browser.newPage({ viewport: { width: 800, height: 600 } });
   await page.setContent('<!doctype html><html><head><style>.fixed{position:fixed}.inset-0{inset:0}</style></head><body><div id="root"></div></body></html>');
-  await page.addScriptTag({ content: readFileSync(join(out, 'page.global.js'), 'utf8') });
+  await page.addScriptTag({ content: script });
   const focused = () => page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.id ?? document.activeElement?.textContent);
   const entry = () => page.evaluate(() => document.activeElement?.textContent);
 
@@ -60,6 +63,24 @@ try {
   await page.evaluate(() => document.getElementById('outside').click());
   await exercise('native', () => page.getByRole('button', { name: 'native' }).click());
   check(await page.evaluate(() => document.querySelector('dialog').open), 'native: its Escape did not close the dialog');
+
+  for (const kind of ['overlay', 'popover', 'shown', 'modal', 'capturing']) {
+    await page.evaluate((k) => globalThis.show(k), kind);
+    const button = page.getByRole('button', { name: kind, exact: true });
+    await button.waitFor();
+    await exercise(kind, () => button.click());
+    await button.click();
+    const [at, list] = [await button.boundingBox(), await page.getByRole('menu').boundingBox()];
+    check(Math.abs(list.y - (at.y + at.height + 4)) < 1 && list.x >= 8, `${kind}: the menu is under its button (${JSON.stringify([at.x, at.y, list.x, list.y].map(Math.round))})`);
+    await page.mouse.click(790, 590);
+    check((await page.getByRole('menu').count()) === 0 && (await button.isVisible()), `${kind}: a press outside closes the menu, and only the menu`);
+  }
+
+  page = await browser.newPage({ viewport: { width: 800, height: 600 } });
+  await page.setContent('<!doctype html><html><head></head><body></body></html>');
+  await page.addScriptTag({ content: script });
+  await page.locator('#field').waitFor();
+  await exercise('document', () => page.getByRole('button', { name: 'document' }).click());
 } finally {
   await browser?.close();
   rmSync(out, { recursive: true, force: true });

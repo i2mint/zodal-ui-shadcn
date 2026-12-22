@@ -3,9 +3,9 @@
  * app that lists items writes for itself, and gets wrong in the same ways.
  *
  * {@link RowMenu}: the ⋯ button and the list of what can be done with one item.
- * - The list is mounted in a portal and fixed to the viewport, so a scrolling list or an ancestor
- *   with `backdrop-filter` (which confines `position: fixed`) never clips it; `zIndex` puts it
- *   above the host's fixed bars.
+ * - The list is mounted in a portal, fixed to the viewport and in the browser's top layer (the
+ *   popover API), so no scrolling list, `transform` or `backdrop-filter` ancestor clips or moves it
+ *   and no overlay covers it. In a browser without that API, `zIndex` puts it above the host's bars.
  * - It sits on a transparent full-screen backdrop: a press outside closes it and does nothing
  *   else, and a finger sliding over the backdrop cannot scroll the page behind. Scrolling never
  *   closes it (the list follows its button); the focus leaving it (Tab) does.
@@ -18,8 +18,8 @@
  * - It works inside a modal dialog. A focus trap that listens on the document (Radix's `FocusScope`)
  *   does not see the focus going into the menu, so it does not pull it back; for the same reason a
  *   `focusin` / `focusout` listener on the document hears nothing of the menu (listen in the capture
- *   phase to hear it). Inside an open native `<dialog>`, which makes the rest of the page inert, the
- *   list is mounted in it. A trap that listens in the capture phase needs `container`: an element
+ *   phase to hear it). Inside a modal native `<dialog>`, which makes the rest of the page inert,
+ *   and inside an open popover, which a press elsewhere closes, the list is mounted in it. A trap that listens in the capture phase needs `container`: an element
  *   inside the trap.
  * - One menu is open at a time; opening one closes the other.
  * - Presses give feedback (`usePress`); while an operation picked from it runs, the button shows
@@ -118,6 +118,32 @@ function moveFocus(e: React.KeyboardEvent<HTMLElement>) {
   all[next]!.focus();
 }
 
+/** What the browser's own popover style sets, undone: the layer is only a place for the backdrop and the list. */
+const LAYER_STYLE = { inset: '0', width: 'auto', height: 'auto', margin: '0', padding: '0', border: '0', background: 'none', color: 'inherit', overflow: 'visible' };
+
+/**
+ * Put the menu in the browser's top layer (the popover API), above any overlay whatever its
+ * z-index, and out of reach of an ancestor's `transform` or `overflow`. Without the API it stays
+ * where it is mounted, stacked by `zIndex`.
+ */
+function raise(layer: HTMLElement | null) {
+  if (!layer || typeof layer.showPopover !== 'function') return;
+  layer.setAttribute('popover', 'manual');
+  Object.assign(layer.style, LAYER_STYLE);
+  layer.showPopover();
+}
+
+/** Where a button's menu is mounted: in the modal dialog or open popover it is in (a press anywhere else is outside those), else `body`. */
+function hostOf(button: HTMLElement | null): HTMLElement | null {
+  let within: HTMLElement | null | undefined;
+  try {
+    within = button?.closest<HTMLElement>(':modal, :popover-open');
+  } catch { // a browser that lacks one of the two selectors
+    within = button?.closest<HTMLElement>('dialog[open]');
+  }
+  return within ?? (typeof document !== 'undefined' ? document.body : null);
+}
+
 /** The one menu open now: opening another closes it (a keyboard can reach a second button). */
 let closeOpenMenu: (() => void) | null = null;
 
@@ -140,9 +166,9 @@ export interface RowMenuProps {
   onOpen?: () => void;
   /** The trigger's content. Default "⋯". */
   trigger?: React.ReactNode;
-  /** Stacking order of the backdrop; the list is one above. Default {@link MENU_Z_INDEX}. */
+  /** Stacking order of the backdrop (the list is one above) where the browser has no popover API; with it, the menu is above everything. Default {@link MENU_Z_INDEX}. */
   zIndex?: number;
-  /** Where to mount the list. Default `document.body`, or the open native `<dialog>` the button is in. */
+  /** Where to mount the list. Default `document.body`, or the modal `<dialog>` or open popover the button is in. */
   container?: HTMLElement;
   /** Classes of the trigger button. */
   className?: string;
@@ -174,6 +200,7 @@ export function RowMenu({
     const list = menu.current;
     const trig = button.current;
     if (!open || !list || !trig) return;
+    raise(list.parentElement);
     let side: 'below' | 'above' | null = null;
     let last: Place | null = null;
     const place = () => {
@@ -206,6 +233,15 @@ export function RowMenu({
       watch?.disconnect();
     };
   }, [open]);
+
+  // A focus trap must not see the focus go from the button to the menu: it would pull it back. A
+  // listener on the button itself, since React's own may sit on the same node as the trap's (`document`).
+  React.useEffect(() => {
+    const trig = button.current;
+    const keep = (e: FocusEvent) => { if (menu.current?.contains(e.relatedTarget as Node | null)) e.stopPropagation(); };
+    trig?.addEventListener('focusout', keep);
+    return () => trig?.removeEventListener('focusout', keep);
+  }, []);
 
   // Opened: any other menu closes, and the focus goes to the first entry (once per opening).
   React.useEffect(() => {
@@ -309,7 +345,7 @@ export function RowMenu({
     const next = e.relatedTarget as Node | null;
     if (next && !menu.current?.contains(next) && next !== button.current) dismiss();
   };
-  const host = container ?? button.current?.closest<HTMLElement>('dialog[open]') ?? (typeof document !== 'undefined' ? document.body : null);
+  const host = container ?? (open ? hostOf(button.current) : null);
   return h('span', { className: 'relative inline-flex', 'data-zodal-row-menu': '' },
     h('button', {
       ...press,
@@ -319,7 +355,6 @@ export function RowMenu({
       className: `${PRESS_CLASS} inline-flex min-h-9 min-w-9 items-center justify-center rounded-md hover:bg-accent ${open ? 'bg-accent' : ''} ${className}`,
       onPointerDown: (e: React.PointerEvent) => { e.stopPropagation(); if (!pending) press.onPointerDown(e); }, // not the row's long press
       onContextMenu: stop,
-      onBlur: (e: React.FocusEvent) => { if (menu.current?.contains(e.relatedTarget as Node | null)) e.stopPropagation(); }, // a focus trap would pull it back
       // Its keys are not the row's (Enter opens this menu, not the row; Delete is not the row's
       // delete); Escape and Tab go on as usual, and so does a key with a modifier.
       onKeyDown: (e: React.KeyboardEvent) => { if (e.key !== 'Escape' && e.key !== 'Tab') ownKey(e); },
