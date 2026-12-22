@@ -1,8 +1,10 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import React, { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import type { FormFieldConfig, FilterFieldConfig, ColumnConfig, RendererContext } from '@zodal/ui';
-import { createTagInput, createChipFilter, createChipCell, TagInput, ChipFilter, ChipFilterAll, ChipCell, toContainsAllFilter, fromContainsAllFilter } from '../src/index.js';
+import { z } from 'zod';
+import { defineCollection } from '@zodal/core';
+import { toFormConfig, type FormFieldConfig, type FilterFieldConfig, type ColumnConfig, type RendererContext } from '@zodal/ui';
+import { createShadcnRegistry, createTagInput, createChipFilter, createChipCell, TagInput, ChipFilter, ChipFilterAll, ChipCell, toContainsAllFilter, fromContainsAllFilter } from '../src/index.js';
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 const h = React.createElement;
@@ -247,6 +249,38 @@ describe('TagInput (form)', () => {
     const { root, input } = renderTags({ disabled: true }, ['a']);
     expect(input.disabled).toBe(true);
     expect(root.querySelector<HTMLButtonElement>('[aria-label="Remove a"]')!.disabled).toBe(true);
+  });
+});
+
+describe('a set field (#8)', () => {
+  const schema = z.object({ id: z.string(), kinds: z.set(z.enum(['wav', 'mp3'])), years: z.set(z.number()) });
+  const collection = defineCollection(schema);
+  const configOf = (name: string) => toFormConfig(collection).find((c) => c.name === name)!;
+  const winnerOf = (name: string, mode: 'form' | 'cell') => createShadcnRegistry().explain(collection.fieldAffordances[name]!, { mode })[0]!.name;
+
+  it('gets the chip input, starts from a Set and writes a Set its schema takes', () => {
+    expect([winnerOf('kinds', 'form'), winnerOf('kinds', 'cell')]).toEqual(['TagInput', 'ArrayCell']);
+    const given = new Set(['wav']);
+    const { root, input, last } = renderTags(configOf('kinds'), given);
+    expect(chipLabels(root)).toHaveLength(1);
+    type(input, 'mp3');
+    key(input, 'Enter');
+    expect(last()).toEqual(new Set(['wav', 'mp3']));
+    expect(schema.shape.kinds.safeParse(last()).success).toBe(true);
+    expect(given).toEqual(new Set(['wav'])); // the value handed in is not changed
+    key(input, 'Backspace');
+    key(input, 'Backspace');
+    expect(last()).toBeInstanceOf(Set);
+  });
+
+  it('keeps the values it holds as they are, and an array field still writes an array', () => {
+    const { root, last } = renderTags(configOf('years'), new Set([1999, 2001]));
+    click(root.querySelector('button[aria-label*="1999"]')!);
+    expect(last()).toEqual(new Set([2001]));
+    const list = renderTags({}, ['a']);
+    type(list.input, 'b');
+    key(list.input, 'Enter');
+    expect(list.last()).toEqual(['a', 'b']);
   });
 });
 

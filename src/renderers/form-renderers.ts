@@ -446,14 +446,14 @@ export const formRenderers: RendererEntry<React.ComponentType<FormFieldProps>>[]
     renderer: DateInput,
     name: 'DateInput',
   },
-  // Array fields ('tags' form fields), unless another widget is declared; an
+  // Array and set fields ('tags' form fields), unless another widget is declared; an
   // explicit `editWidget: 'tags'` asks for this widget on any field.
   {
     tester: (field, ctx) => {
       if (ctx.mode !== 'form') return -1;
       const widget = (field as any).editWidget;
       if (widget === 'tags') return PRIORITY.OVERRIDE;
-      return field.zodType === 'array' && !widget ? PRIORITY.DEFAULT : -1;
+      return (field.zodType === 'array' || field.zodType === 'set') && !widget ? PRIORITY.DEFAULT : -1;
     },
     renderer: TagInput,
     name: 'TagInput',

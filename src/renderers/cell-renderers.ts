@@ -95,7 +95,7 @@ export const cellRenderers: RendererEntry<React.ComponentType<CellProps>>[] = [
   },
   // Array
   {
-    tester: (field, ctx) => ctx.mode === 'cell' && field.zodType === 'array' ? PRIORITY.DEFAULT : -1,
+    tester: (field, ctx) => ctx.mode === 'cell' && (field.zodType === 'array' || field.zodType === 'set') ? PRIORITY.DEFAULT : -1,
     // Chips with "+N" overflow (see tag-renderers.ts); the name is kept for lookups.
     renderer: ChipCell,
     name: 'ArrayCell',
