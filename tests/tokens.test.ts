@@ -64,8 +64,21 @@ function withoutDocumented(text: string): string {
   return out + text.slice(i);
 }
 
-/** An arbitrary property that takes a colour, in a class (`[color:red]`, `[--tw-ring-color:red]`). */
-const ARBITRARY_PROPERTY = /\[(?:--)?(?:[\w-]*color|background(?:-image)?|fill|stroke|border(?:-\w+)*|outline|[\w-]*shadow):(?!transparent\])[^\]\s]+\]/g;
+/** An arbitrary property that takes a colour, in a class (`[color:red]`, `[--tw-ring-color:red]`): not `[border-radius:4px]`. */
+const ARBITRARY_PROPERTY = /\[(?:--)?(?:[\w-]*color|background(?:-image)?|fill|stroke|border(?:-(?:top|right|bottom|left|inline|block|start|end))*|outline|[\w-]*shadow):(?!transparent\])[^\]\s]+\]/g;
+/** An arbitrary property that may hold a colour or something else (`[text-decoration:underline]`, `[--gap:4px]`): its value is read. */
+const ARBITRARY_EITHER = /\[(?:text-decoration|--[\w-]+):([^\]\s]+)\]/g;
+/** The colour names a value may be written with. */
+const NAMED = /(?<![a-z-])(?:aqua|beige|black|blue|brown|coral|crimson|cyan|fuchsia|gold|gr[ae]y|green|indigo|ivory|khaki|lavender|lime|magenta|maroon|navy|olive|orange|orchid|pink|plum|purple|red|salmon|silver|tan|teal|tomato|turquoise|violet|white|yellow)(?![a-z-])/i;
+
+/** The classes of `text` that set a colour by an arbitrary property. */
+function arbitraryColours(text: string): string[] {
+  const either = [...text.matchAll(ARBITRARY_EITHER)].filter((m) => {
+    const value = m[1]!.replace(/var\(--[\w-]+\)/g, '').replace(/_/g, ' ');
+    return NAMED.test(value) || value.match(LITERAL) !== null;
+  });
+  return [...new Set([...(text.match(ARBITRARY_PROPERTY) ?? []), ...either.map((m) => m[0])])];
+}
 
 /** The strings the expression at `text[i]` holds (a template's text and those inside its `${…}`), up to its end: a comma or a closing bracket of its own. */
 function stringsAt(text: string, i: number): string[] {
@@ -76,8 +89,13 @@ function stringsAt(text: string, i: number): string[] {
     if (c === "'" || c === '"') {
       const end = text.indexOf(c, i + 1);
       if (end < 0) break;
-      // What a condition compares with is not a value.
-      if (!/[=!]==?\s*$/.test(text.slice(0, i))) out.push(text.slice(i + 1, end));
+      // Not values: what a condition compares with, an index key, a member of a type union.
+      const before = text.slice(0, i).trimEnd();
+      const after = text.slice(end + 1).trimStart();
+      const compared = /[=!]==?$/.test(before) || /^[=!]==?/.test(after);
+      const key = /[\w$)\]]\[$/.test(before) && after.startsWith(']');
+      const member = /(?<!\|)\|$/.test(before) || /^\|(?!\|)/.test(after);
+      if (!compared && !key && !member) out.push(text.slice(i + 1, end));
       i = end;
     } else if (c === '`') {
       let own = '';
@@ -122,7 +140,7 @@ describe('theme tokens', () => {
   });
 
   it('no arbitrary colour property in a class (`[color:red]`)', () => {
-    const found = sources.flatMap(({ file, text }) => [...text.matchAll(ARBITRARY_PROPERTY)].map((m) => `${file}: ${m[0]}`));
+    const found = sources.flatMap(({ file, text }) => arbitraryColours(text).map((c) => `${file}: ${c}`));
     expect(found).toEqual([]);
   });
 
@@ -180,6 +198,13 @@ describe('theme tokens', () => {
     expect(strayWords('interface X { color: string; name: "red" }')).toEqual([]);
     for (const c of ['[color:red]', '[background-color:blue]', 'hover:[--tw-ring-color:red]', '[box-shadow:0_0_red]', '[border-top:1px_solid_red]']) expect(c.match(ARBITRARY_PROPERTY), c).not.toBeNull();
     for (const c of ['[touch-action:none]', '[key: string]', '[mask:none]', '[-webkit-tap-highlight-color:transparent]']) expect(c.match(ARBITRARY_PROPERTY), c).toBeNull();
+    for (const c of ['[border-radius:4px]', '[border-width:1px]', '[border-collapse:collapse]', '[text-decoration:underline]', '[--gap:4px]', '[--x:var(--ring)]', '[--w:calc(100%-2px)]']) expect(arbitraryColours(c), c).toEqual([]);
+    for (const c of ['[text-decoration:underline_red]', '[--brand:#fff]', '[--brand:rebeccapurple_1px_red]', '[--c:oklch(0.5_0.1_20)]', '[border-inline-start:1px_solid_red]']) expect(arbitraryColours(c), c).toEqual([c]);
+    expect(strayWords("{ color: palette['danger'] }")).toEqual([]);
+    expect(strayWords("{ color: 'error' === kind ? 'red' : 'inherit' }")).toEqual(['color: red']);
+    expect(strayWords("{ color: ['red'] }")).toEqual(['color: red']);
+    expect(strayWords("interface X { color: 'danger' | 'warning' }")).toEqual([]);
+    expect(strayWords("{ color: x || 'red' }")).toEqual(['color: red']);
   });
 
   it('the README lists every token the classes read', () => {

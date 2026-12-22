@@ -121,9 +121,21 @@ try {
    * Force pseudo-classes on every element with a class for them (a scrim over it does not matter).
    * Resolves with how many, and their release (by the same node ids: asking again makes new ones).
    */
+  const FORCIBLE = '[class*="hover:"], [class*="focus:"], [class*="focus-visible:"]';
+  /** Of the colours read, those of an element that can be forced, or of one inside it. */
+  const ofForced = async (colours) => {
+    const paths = await page.evaluate((selector) => [...document.querySelectorAll(selector)].map((el) => {
+      const parts = [];
+      for (let e = el; e && e !== document.body; e = e.parentElement) {
+        parts.unshift(`${e.tagName.toLowerCase()}${e.getAttribute('data-role') ? `[${e.getAttribute('data-role')}]` : ''}:nth-child(${[...(e.parentElement?.children ?? [])].indexOf(e) + 1})`);
+      }
+      return parts.join('>');
+    }), FORCIBLE);
+    return colours.filter(([where]) => paths.some((p) => where === p || where.startsWith(`${p}>`)));
+  };
   const force = async (forcedPseudoClasses) => {
     const { root } = await cdp.send('DOM.getDocument');
-    const { nodeIds } = await cdp.send('DOM.querySelectorAll', { nodeId: root.nodeId, selector: '[class*="hover:"], [class*="focus:"], [class*="focus-visible:"]' });
+    const { nodeIds } = await cdp.send('DOM.querySelectorAll', { nodeId: root.nodeId, selector: FORCIBLE });
     const set = (classes) => Promise.all(nodeIds.map((nodeId) => cdp.send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: classes })));
     await set(forcedPseudoClasses);
     return { n: nodeIds.length, release: () => set([]) };
@@ -184,10 +196,29 @@ try {
     for (const [state, pseudo] of [['hovered', ['hover']], ['focused', ['focus', 'focus-visible']]]) {
       const { n, release } = await force(pseudo);
       const now = await verify(`${scene}, ${state}`, atLeast);
-      check(n > 0 && seen(now) !== seen(rest), `${scene}, ${state}: ${n} elements forced, and it shows`);
+      check(n > 0 && seen(await ofForced(now)) !== seen(await ofForced(rest)), `${scene}, ${state}: ${n} elements forced, and it shows on them`);
       await release();
     }
     check(seen(await page.evaluate(readColours)) === seen(rest), `${scene}: nothing stays forced`);
+  };
+  /**
+   * Each of the sliders' own properties is shown: set to a marker colour, the marker must turn up.
+   * A literal written where the property is read (black and white included) hides it.
+   */
+  const reads = async (names) => {
+    const markers = names.map((name, i) => [name, `rgb(${11 + i}, ${222 - i}, ${33 + i})`]);
+    const missing = await page.evaluate((list) => {
+      // Over any value the page gives them, its inline ones included.
+      const style = document.head.appendChild(document.createElement('style'));
+      style.textContent = `* { ${list.map(([name, colour]) => `--zodal-${name}: ${colour} !important;`).join(' ')} }`;
+      const shown = [...document.querySelectorAll('body *')].map((el) => {
+        const cs = getComputedStyle(el);
+        return [cs.color, cs.backgroundColor, cs.borderTopColor, cs.outlineColor, cs.boxShadow].join(' ');
+      }).join(' ');
+      style.remove();
+      return list.filter(([, colour]) => !shown.includes(colour)).map(([name]) => name);
+    }, markers);
+    check(missing.length === 0, `the slider properties are read: ${names.join(' ')}${missing.length ? `; not these: ${missing.join(' ')}` : ''}`);
   };
   /** Hold a slider's thumb away from where it was, so its ghost shows, while `read` runs. */
   const held = async (locator, ghost, read) => {
@@ -207,8 +238,14 @@ try {
 
   await page.evaluate(() => globalThis.__scene('fields'));
   await style(); // laid out before anything is pressed
-  await held(page.locator('input[type=range]').first(), '[data-slot="slider-ghost-thumb"]', () => verify('slider held'));
-  await held(page.locator('#range [role=slider]').first(), '#range [data-slot="range-ghost-thumb"]', () => verify('range slider held'));
+  await held(page.locator('input[type=range]').first(), '[data-slot="slider-ghost-thumb"]', async () => {
+    await verify('slider held');
+    await reads(['slider-ghost-ring', 'slider-ghost-outline', 'slider-ghost-fill']);
+  });
+  await held(page.locator('#range [role=slider]').first(), '#range [data-slot="range-ghost-thumb"]', async () => {
+    await verify('range slider held');
+    await reads(['range-fill', 'range-track', 'range-thumb', 'range-thumb-border']);
+  });
   await page.getByRole('button', { name: 'Notes history' }).click();
   await page.locator('[role=row], [role=gridcell]').first().waitFor();
   await verifyStates('fields, history open', 40);
