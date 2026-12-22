@@ -35,7 +35,7 @@ const DOCUMENTED = [
 /** A colour written out: hex, or a CSS colour function. */
 const LITERAL = /#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab|lab|lch|hwb|color|color-mix)\(/g;
 /** Style properties that take a colour (any `…Color` or `…Image` too), and the words their values may hold besides tokens. */
-const COLOUR_PROPS = /\b(color|background|border(?:Top|Right|Bottom|Left|Inline|Block)?(?:Start|End)?|outline|fill|stroke|boxShadow|textShadow|textDecoration|\w+Color|\w+Image)\s*:\s*(['"`])(.*?)\2/g;
+const COLOUR_PROPS = /\b(color|background|border(?:Top|Right|Bottom|Left|Inline|Block)?(?:Start|End)?|outline|fill|stroke|boxShadow|textShadow|textDecoration|\w+Color|\w+Image)\s*:/g;
 /** A `boxShadow:` value up to the first comma outside quotes (a ternary of two shadows included). */
 const SHADOW = /boxShadow\s*:(?:[^,'"`]|'[^']*'|"[^"]*"|`[^`]*`)*/g;
 /** Black or white, any alpha: depth in a shadow, not a theme colour. */
@@ -64,6 +64,49 @@ function withoutDocumented(text: string): string {
   return out + text.slice(i);
 }
 
+/** An arbitrary property that takes a colour, in a class (`[color:red]`, `[--tw-ring-color:red]`). */
+const ARBITRARY_PROPERTY = /\[(?:--)?(?:[\w-]*color|background(?:-image)?|fill|stroke|border(?:-\w+)*|outline|[\w-]*shadow):(?!transparent\])[^\]\s]+\]/g;
+
+/** The strings the expression at `text[i]` holds (a template's text and those inside its `${…}`), up to its end: a comma or a closing bracket of its own. */
+function stringsAt(text: string, i: number): string[] {
+  const out: string[] = [];
+  let depth = 0;
+  for (; i < text.length; i++) {
+    const c = text[i]!;
+    if (c === "'" || c === '"') {
+      const end = text.indexOf(c, i + 1);
+      if (end < 0) break;
+      // What a condition compares with is not a value.
+      if (!/[=!]==?\s*$/.test(text.slice(0, i))) out.push(text.slice(i + 1, end));
+      i = end;
+    } else if (c === '`') {
+      let own = '';
+      for (i += 1; i < text.length && text[i] !== '`'; i++) {
+        if (text[i] === '$' && text[i + 1] === '{') {
+          out.push(...stringsAt(text, i + 2));
+          for (let open = 1, j = i + 2; ; j++) {
+            if (j >= text.length) return out;
+            if (text[j] === '{') open += 1;
+            else if (text[j] === '}' && --open === 0) { i = j; break; }
+          }
+        } else own += text[i];
+      }
+      out.push(own);
+    } else if ('([{'.includes(c)) depth += 1;
+    else if (')]}'.includes(c)) { if (depth-- === 0) break; }
+    else if ((c === ',' || c === ';') && depth === 0) break;
+  }
+  return out;
+}
+
+/** `prop: word` for each word in a colour property's value (any branch of it) that is no token, keyword or depth. */
+function strayWords(text: string): string[] {
+  const tokens = new RegExp(`var\\(--(?:${THEME_TOKENS.join('|')})\\)`, 'g');
+  return [...text.matchAll(COLOUR_PROPS)].flatMap((m) =>
+    stringsAt(text, m.index + m[0].length).flatMap((value) =>
+      (value.replace(DEPTH, '').replace(tokens, '').match(/[a-z]+/gi) ?? []).filter((w) => !KEYWORDS.has(w.toLowerCase())).map((w) => `${m[1]}: ${w}`)));
+}
+
 describe('theme tokens', () => {
   it('no palette colour in a class', () => {
     const palette = new RegExp(`\\b${UTILITY}-(?:${PALETTE})(?:-\\d{2,3})?(?:/\\d+)?\\b`, 'g');
@@ -75,6 +118,11 @@ describe('theme tokens', () => {
     // An arbitrary value is a length, a calc or a token; anything else may be a colour.
     const arbitrary = new RegExp(`\\b${UTILITY}-\\[(?!\\.?\\d[\\d.]*[a-z%]*\\]|calc\\(|var\\(--(?:${THEME_TOKENS.join('|')})\\)\\])[^\\]]*\\]`, 'g');
     const found = sources.flatMap(({ file, text }) => [...text.matchAll(arbitrary)].map((m) => `${file}: ${m[0]}`));
+    expect(found).toEqual([]);
+  });
+
+  it('no arbitrary colour property in a class (`[color:red]`)', () => {
+    const found = sources.flatMap(({ file, text }) => [...text.matchAll(ARBITRARY_PROPERTY)].map((m) => `${file}: ${m[0]}`));
     expect(found).toEqual([]);
   });
 
@@ -95,13 +143,8 @@ describe('theme tokens', () => {
   });
 
   it('no named colour in a style (`color: \'red\'`)', () => {
-    const tokens = new RegExp(`var\\(--(?:${THEME_TOKENS.join('|')})\\)`, 'g');
-    const found = sources.flatMap(({ file, text }) =>
-      [...withoutDocumented(text).matchAll(COLOUR_PROPS)].flatMap((m) => {
-        // A shadow may be black or white (depth); any other colour in it is a word left over.
-        const words = m[3]!.replace(DEPTH, '').replace(tokens, '').replace(/\$\{[^}]*\}/g, '').match(/[a-z]+/gi) ?? [];
-        return words.filter((w) => !KEYWORDS.has(w.toLowerCase())).map((w) => `${file}: ${m[1]}: ${w}`);
-      }));
+    // A shadow may be black or white (depth); any other colour in it is a word left over.
+    const found = sources.flatMap(({ file, text }) => strayWords(withoutDocumented(text)).map((w) => `${file}: ${w}`));
     expect(found).toEqual([]);
   });
 
@@ -127,6 +170,16 @@ describe('theme tokens', () => {
     expect(props("{ backgroundImage: 'linear-gradient(red, blue)', borderInlineStartColor: 'red', textDecoration: 'underline red' }"))
       .toEqual(['backgroundImage', 'borderInlineStartColor', 'textDecoration']);
     expect(new RegExp(`\\b${UTILITY}-\\[(?!\\.?\\d[\\d.]*[a-z%]*\\])`).test('shadow-[0_0_0_2px_red]')).toBe(true);
+  });
+
+  it('the guard reads every branch of a value, and arbitrary properties', () => {
+    expect(strayWords("{ color: ok ? 'red' : 'inherit' }")).toEqual(['color: red']);
+    expect(strayWords("{ border: `1px solid ${ok ? 'red' : 'var(--ring)'}`, fill: x }")).toEqual(['border: red']);
+    expect(strayWords("{ background: pick({ a: 'blue' }, `teal`), name: 'red' }")).toEqual(['background: blue', 'background: teal']);
+    expect(strayWords("{ color: kind === 'error' ? 'var(--destructive)' : undefined }")).toEqual([]);
+    expect(strayWords('interface X { color: string; name: "red" }')).toEqual([]);
+    for (const c of ['[color:red]', '[background-color:blue]', 'hover:[--tw-ring-color:red]', '[box-shadow:0_0_red]', '[border-top:1px_solid_red]']) expect(c.match(ARBITRARY_PROPERTY), c).not.toBeNull();
+    for (const c of ['[touch-action:none]', '[key: string]', '[mask:none]', '[-webkit-tap-highlight-color:transparent]']) expect(c.match(ARBITRARY_PROPERTY), c).toBeNull();
   });
 
   it('the README lists every token the classes read', () => {

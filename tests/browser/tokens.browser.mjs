@@ -1,12 +1,14 @@
 // Browser check for the theme-token contract (i2mint/zodal#165): in headless Chromium, render the
 // collection screens (tokens.page.ts) with Tailwind compiled for exactly the classes on the page
-// and the shadcn mapping of tokens to colours, under two token sets in turn. Every colour an
-// element shows at rest (text, background, each side's border, outline, checkbox accent) must change
-// with the set: a colour that stays the same under both comes from somewhere else (a palette class,
-// a literal). Opaque colours must also be one of the set's own values. Every token the source's
-// classes read (outside hover:, focus: and other variants) must be shown somewhere on the page, and
-// every class on the page must compile to a rule (a class naming a token Tailwind does not know
-// compiles to nothing, and the element would inherit a token colour and pass).
+// and the shadcn mapping of tokens to colours, under two token sets in turn: at rest, with :hover
+// and :focus-visible forced on whatever styles them, with the field history open (and showing an
+// error), with a row's menu open and with each slider's thumb held. Every colour an element shows
+// (text, background, each side's border, outline, ring or coloured shadow, checkbox accent) must
+// change with the set: a colour that stays the same under both comes from somewhere else (a palette
+// class, a literal). Opaque colours must also be one of the set's own values. Every token the source
+// reads (in a class, variants such as hover: included, or an inline `var(--token)`) must be shown
+// somewhere on the page, and every class on the page must compile to a rule (a class naming a token
+// Tailwind does not know compiles to nothing, and the element would inherit a token colour and pass).
 //
 // Run: pnpm test:browser (needs a Chromium for playwright-core: `npx playwright-core install
 // chromium` once). Not part of `pnpm test`, so CI does not need a browser.
@@ -78,19 +80,24 @@ const readColours = () => {
       if (parseFloat(cs[`border${side}Width`]) > 0) props.push([`border-${side.toLowerCase()}-color`, cs[`border${side}Color`]]);
     }
     if (cs.outlineStyle !== 'none' && parseFloat(cs.outlineWidth) > 0) props.push(['outline-color', cs.outlineColor]);
+    // A ring is a shadow; black and white ones are depth, not a theme colour.
+    (cs.boxShadow.match(/[a-z]+\([^)]*\)/g) ?? []).filter((c) => !/^rgba?\((0, 0, 0|255, 255, 255)\b/.test(c)).forEach((c, i) => props.push([`box-shadow ${i}`, c]));
     if (el.tagName === 'INPUT' && (el.type === 'checkbox' || el.type === 'radio')) props.push(['accent-color', cs.accentColor]);
     for (const [prop, value] of props) if (shown(value)) out.push([pathOf(el), prop, value]);
   }
   return out;
 };
 
-/** The tokens the source's classes read at rest (a variant such as `hover:` is not shown here). */
+/** The tokens the source reads: in its classes, whatever the variant, and in inline styles (comments left out). */
 const usedTokens = () => {
   const files = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(join(dir, e.name)) : e.name.endsWith('.ts') ? [join(dir, e.name)] : []));
   const names = [...TOKENS].sort((x, y) => y.length - x.length).join('|');
-  const utility = new RegExp(`(?<![\\w:/-])(?:bg|text|border(?:-[xytrblse])?|ring|fill|stroke|outline|divide|accent|caret|decoration|placeholder)-(${names})(?![\\w-])`, 'g');
+  const utility = new RegExp(`(?<![\\w/-])(?:bg|text|border(?:-[xytrblse])?|ring|fill|stroke|outline|divide|accent|caret|decoration|placeholder)-(${names})(?![\\w-])|var\\(--(${names})\\)`, 'g');
   const used = new Set(['border']); // shadcn's base layer gives every border --border
-  for (const f of files(join(here, '..', '..', 'src'))) for (const m of readFileSync(f, 'utf8').matchAll(utility)) used.add(m[1]);
+  for (const f of files(join(here, '..', '..', 'src'))) {
+    const code = readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`])\/\/.*$/gm, '$1');
+    for (const m of code.matchAll(utility)) used.add(m[1] ?? m[2]);
+  }
   return used;
 };
 
@@ -127,47 +134,120 @@ try {
 
   browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1000, height: 1400 } });
+  page.setDefaultTimeout(10_000);
+  page.on('pageerror', (error) => check(false, `the page threw: ${error.message}`));
   await page.setContent('<!doctype html><html><head></head><body><div id="root"></div></body></html>');
   await page.addScriptTag({ content: script });
-  // Open the tag field's suggestions (the pop-up surface) before reading the classes.
-  await page.getByRole('combobox').first().fill('a');
-  await page.getByRole('option').first().waitFor();
-  const classes = await page.evaluate(() => [...new Set([...document.querySelectorAll('[class]')].flatMap((e) => [...e.classList]))]);
-  await page.addStyleTag({ content: await tailwind(classes) });
+  // A colour read mid-transition is neither the one before nor the one after.
+  await page.addStyleTag({ content: '*, *::before, *::after { transition: none !important; animation: none !important; }' });
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('DOM.enable');
+  await cdp.send('CSS.enable');
+  /**
+   * Force pseudo-classes on every element with a class for them (a scrim over it does not matter).
+   * Resolves with how many, and their release (by the same node ids: asking again makes new ones).
+   */
+  const force = async (forcedPseudoClasses) => {
+    const { root } = await cdp.send('DOM.getDocument');
+    const { nodeIds } = await cdp.send('DOM.querySelectorAll', { nodeId: root.nodeId, selector: '[class*="hover:"], [class*="focus:"], [class*="focus-visible:"]' });
+    const set = (classes) => Promise.all(nodeIds.map((nodeId) => cdp.send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: classes })));
+    await set(forcedPseudoClasses);
+    return { n: nodeIds.length, release: () => set([]) };
+  };
 
+  const compiled = new Set();
+  /** Compile the classes on the page that no earlier state had. */
+  const style = async () => {
+    const classes = await page.evaluate(() => [...new Set([...document.querySelectorAll('[class]')].flatMap((e) => [...e.classList]))]);
+    if (classes.every((c) => compiled.has(c))) return;
+    classes.forEach((c) => compiled.add(c));
+    await page.evaluate((css) => {
+      const el = document.querySelector('style[data-tokens]') ?? document.head.appendChild(document.createElement('style'));
+      el.setAttribute('data-tokens', '');
+      el.textContent = css;
+    }, await tailwind([...compiled]));
+  };
   const under = async (set) => {
     await page.evaluate((s) => document.documentElement.classList.toggle('b', s === 'b'), set);
     return page.evaluate(readColours);
   };
-  const a = await under('a');
-  const b = await under('b');
-  check(a.length > 40, `the screens show colours (${a.length} element colours read)`);
-  check(a.length === b.length, 'the same elements are coloured under both sets');
-
-  const missing = await page.evaluate(uncompiled);
-  // Classes that are markers for this package's own CSS or for tests, not Tailwind utilities.
-  const MARKERS = new Set(['zodal-press']);
-  const unknown = missing.filter((c) => !MARKERS.has(c));
-  check(unknown.length === 0, `every class on the page compiles${unknown.length ? `; not these: ${unknown.join(' ')}` : ''}`);
-
   const tokenOf = new Map(Object.entries(SETS.a).map(([t, v]) => [v, t]));
-  const shown = new Set(a.map(([, , v]) => tokenOf.get(v)).filter(Boolean));
-  const unshown = [...usedTokens()].filter((t) => !shown.has(t));
-  check(unshown.length === 0, `every token the classes read is shown (${shown.size} shown)${unshown.length ? `; not these: ${unshown.join(' ')}` : ''}`);
-
+  const shown = new Set();
   const values = (set) => new Set(Object.values(set).map((v) => v.replace(/\s+/g, ' ')));
   const opaque = (v) => /^rgb\(/.test(v);
-  const fixed = [];
-  const foreign = [];
-  a.forEach(([where, prop, value], i) => {
-    const other = b[i];
-    if (!other || other[0] !== where || other[1] !== prop) return;
-    if (other[2] === value) fixed.push(`${where} ${prop} ${value}`);
-    if (opaque(value) && !values(SETS.a).has(value)) foreign.push(`${where} ${prop} ${value} (set a)`);
-    if (opaque(other[2]) && !values(SETS.b).has(other[2])) foreign.push(`${where} ${prop} ${other[2]} (set b)`);
-  });
-  check(fixed.length === 0, `every colour follows the token set${fixed.length ? `; not these:\n  ${fixed.slice(0, 20).join('\n  ')}` : ''}`);
-  check(foreign.length === 0, `every opaque colour is one of the set's tokens${foreign.length ? `; not these:\n  ${foreign.slice(0, 20).join('\n  ')}` : ''}`);
+  // Classes that are markers for this package's own CSS or for tests, not Tailwind utilities.
+  const MARKERS = new Set(['zodal-press']);
+
+  /** The checks on the page as it is now; resolves with the colours read under set a. */
+  const verify = async (state, atLeast = 1) => {
+    await style();
+    const a = await under('a');
+    const b = await under('b');
+    await under('a');
+    const fixed = [];
+    const foreign = [];
+    a.forEach(([where, prop, value], i) => {
+      const token = tokenOf.get(value);
+      if (token) shown.add(token);
+      const other = b[i];
+      if (!other || other[0] !== where || other[1] !== prop) return;
+      if (other[2] === value) fixed.push(`${where} ${prop} ${value}`);
+      if (opaque(value) && !values(SETS.a).has(value)) foreign.push(`${where} ${prop} ${value} (set a)`);
+      if (opaque(other[2]) && !values(SETS.b).has(other[2])) foreign.push(`${where} ${prop} ${other[2]} (set b)`);
+    });
+    const unknown = (await page.evaluate(uncompiled)).filter((c) => !MARKERS.has(c));
+    const list = (items, sep = '\n  ') => (items.length ? `; not these:${sep}${items.slice(0, 20).join(sep)}` : '');
+    check(a.length >= atLeast && a.length === b.length, `${state}: shows colours, the same elements under both sets (${a.length} and ${b.length} read)`);
+    check(unknown.length === 0, `${state}: every class on the page compiles${list(unknown, ' ')}`);
+    check(fixed.length === 0, `${state}: every colour follows the token set${list(fixed)}`);
+    check(foreign.length === 0, `${state}: every opaque colour is one of the set's tokens${list(foreign)}`);
+    return a;
+  };
+  /** The page at rest, hovered and focused: a forced state must change some colour, or it was not forced. */
+  const verifyStates = async (scene, atLeast) => {
+    const rest = await verify(`${scene}, at rest`, atLeast);
+    const seen = (colours) => JSON.stringify(colours);
+    for (const [state, pseudo] of [['hovered', ['hover']], ['focused', ['focus', 'focus-visible']]]) {
+      const { n, release } = await force(pseudo);
+      const now = await verify(`${scene}, ${state}`, atLeast);
+      check(n > 0 && seen(now) !== seen(rest), `${scene}, ${state}: ${n} elements forced, and it shows`);
+      await release();
+    }
+    check(seen(await page.evaluate(readColours)) === seen(rest), `${scene}: nothing stays forced`);
+  };
+  /** Hold a slider's thumb away from where it was, so its ghost shows, while `read` runs. */
+  const held = async (locator, ghost, read) => {
+    const box = await locator.boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 + 40, box.y + box.height / 2, { steps: 4 });
+    await page.locator(ghost).waitFor({ state: 'attached' });
+    await read();
+    await page.mouse.up();
+  };
+
+  // The tag field's suggestions (the pop-up surface) are open.
+  await page.getByRole('combobox').first().fill('a');
+  await page.getByRole('option').first().waitFor();
+  await verifyStates('screens', 40);
+
+  await page.evaluate(() => globalThis.__scene('fields'));
+  await style(); // laid out before anything is pressed
+  await held(page.locator('input[type=range]').first(), '[data-slot="slider-ghost-thumb"]', () => verify('slider held'));
+  await held(page.locator('#range [role=slider]').first(), '#range [data-slot="range-ghost-thumb"]', () => verify('range slider held'));
+  await page.getByRole('button', { name: 'Notes history' }).click();
+  await page.locator('[role=row], [role=gridcell]').first().waitFor();
+  await verifyStates('fields, history open', 40);
+  await page.getByRole('gridcell').first().click();
+  await page.locator('[data-role="history-error"]').waitFor();
+  await verify('fields, a history failure');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'More for Synth' }).click();
+  await page.getByRole('menu').waitFor();
+  await verifyStates('fields, row menu open', 40);
+
+  const unshown = [...usedTokens()].filter((t) => !shown.has(t));
+  check(unshown.length === 0, `every token the source reads is shown (${shown.size} shown)${unshown.length ? `; not these: ${unshown.join(' ')}` : ''}`);
 } finally {
   await browser?.close();
   rmSync(out, { recursive: true, force: true });
