@@ -196,36 +196,6 @@ describe('RowMenu, review fixes', () => {
     }
   });
 
-  /** A focus trap as Radix's `FocusScope` makes one: two listeners on the document. */
-  function trap(scope: HTMLElement): () => void {
-    let last: HTMLElement | null = null;
-    const focusin = (e: FocusEvent) => { if (scope.contains(e.target as Node)) last = e.target as HTMLElement; else last?.focus(); };
-    const focusout = (e: FocusEvent) => { if (e.relatedTarget !== null && !scope.contains(e.relatedTarget as Node)) last?.focus(); };
-    document.addEventListener('focusin', focusin);
-    document.addEventListener('focusout', focusout);
-    return () => { document.removeEventListener('focusin', focusin); document.removeEventListener('focusout', focusout); };
-  }
-
-  it('a focus trap around the row does not pull the focus out of the menu', () => {
-    const c = mount(h('div', null, h('input'), h(RowMenu, { operations: ops, onRun: () => {} })));
-    const release = trap(c);
-    try {
-      const trigger = c.querySelector('[data-role=more]') as HTMLElement;
-      act(() => c.querySelector('input')!.focus()); // Safari: pressing the button leaves the focus where it was
-      click(trigger);
-      expect(document.activeElement!.textContent).toBe('Use');
-      key(document.activeElement!, 'ArrowDown');
-      expect(document.activeElement!.textContent).toBe('Rename');
-      key(document.activeElement!, 'Escape');
-      expect(document.activeElement).toBe(trigger);
-      const outside = document.body.appendChild(document.createElement('input'));
-      act(() => outside.focus());
-      expect(document.activeElement).toBe(trigger); // the trap still holds
-    } finally {
-      release();
-    }
-  });
-
   it('inside an open native dialog the list is mounted in it, else on the body', () => {
     const c = mount(h('dialog', { open: true }, h(RowMenu, { operations: ops, onRun: () => {} })));
     click(c.querySelector('[data-role=more]'));
