@@ -95,7 +95,7 @@ export function ViewSwitcher(props: ViewSwitcherProps) {
     const opt = (v: SwitcherView) => h('option', { key: v.id, value: v.id }, v.name);
     body = h('select', {
       'aria-label': label, 'data-role': 'menu', value: activeId,
-      className: 'min-h-9 text-base rounded border bg-background px-2 text-sm',
+      className: 'min-h-9 max-w-full text-base rounded border bg-background px-2 text-sm',
       onChange: (e: React.ChangeEvent<HTMLSelectElement>) => void onSelect(e.target.value),
     }, pinned.length ? [h('optgroup', { key: 'pinned', label: 'Pinned' }, pinned.map(opt)), h('optgroup', { key: 'all', label: 'All views' }, rest.map(opt))] : views.map(opt));
   } else {

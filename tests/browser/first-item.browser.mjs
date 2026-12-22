@@ -36,6 +36,11 @@ const measure = () => {
     text: item?.querySelector('[data-role="label"]')?.textContent,
     wide: document.documentElement.scrollWidth,
     sheet: box(sheet),
+    placement: sheet?.closest('[data-zodal-sheet]')?.getAttribute('data-zodal-sheet') ?? sheet?.querySelector('[data-zodal-sheet]')?.getAttribute('data-zodal-sheet'),
+    scrolls: [sheet, ...(sheet?.querySelectorAll('*') ?? [])].some((e) => e && e.scrollHeight > e.clientHeight + 100 && /auto|scroll/.test(getComputedStyle(e).overflowY)),
+    switcher: box(document.querySelector('[data-zodal-view-switcher] > *')),
+    filterButton: box(document.querySelector('button[aria-label="Filter"]')),
+    checkboxes: document.querySelectorAll('[data-role="list-item"] input[type=checkbox], [data-role="card"] input[type=checkbox]').length,
     filters: sheet?.querySelector('[data-role="filters"]')?.children.length ?? 0,
   };
 };
@@ -67,13 +72,18 @@ try {
     for (const [state, shown] of [['at rest', {}], ['grouped', { grouped: true }], ['selecting', { selecting: true }]]) {
       const at = await show(kind, shown);
       check(at.text === 'Recording 0' && at.label.bottom <= LIMIT, `${kind}, ${state}: the first item's name is within the top 30% (item from ${px(at.item.top)}, name to ${px(at.label.bottom)}, limit ${px(LIMIT)})`);
+      if (shown.selecting) check(at.checkboxes > 1, `${kind}, ${state}: the items have their checkboxes (${at.checkboxes})`);
       check(at.wide <= SCREEN.width, `${kind}, ${state}: nothing is wider than the screen (${px(at.wide)})`);
     }
     const rest = await show(kind);
     const open = await show(kind, { sheet: true });
     check(open.item.top === rest.item.top, `${kind}: opening the filters does not move the first item`);
-    check(open.filters > 3 && open.sheet.top >= 0 && open.sheet.bottom <= SCREEN.height && open.sheet.right <= SCREEN.width, `${kind}: the sheet holds the generated filters (${open.filters}) and is within the screen (${px(open.sheet.top)} to ${px(open.sheet.bottom)})`);
+    check(open.placement === 'bottom' && open.filters > 3 && open.sheet.top >= 0 && open.sheet.bottom <= SCREEN.height && open.sheet.right <= SCREEN.width, `${kind}: the sheet holds the generated filters (${open.filters}) and is within the screen (${px(open.sheet.top)} to ${px(open.sheet.bottom)})`);
   }
+  const tall = await show('list', { sheet: true, tallSheet: true });
+  check(tall.sheet.top >= 0.1 * SCREEN.height && tall.sheet.bottom <= SCREEN.height && tall.scrolls, `a sheet with more than fits leaves some of the page in view and scrolls inside itself (from ${px(tall.sheet.top)})`);
+  const long = await show('list', { longName: true });
+  check(long.wide <= SCREEN.width && long.switcher.right <= long.filterButton.left, `a view with a long name in the menu stays beside the filter button (to ${px(long.switcher.right)}, the button from ${px(long.filterButton.left)}, page ${px(long.wide)})`);
   const inline = await show('list', { inlineFilters: true });
   check(inline.item.top > LIMIT, `with the filters inline instead, the first item is pushed below (${px(inline.item.top)})`);
 } finally {

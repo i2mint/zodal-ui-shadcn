@@ -31,7 +31,7 @@ const operations = [
 ];
 const views = ['All', 'Live takes', 'To review', 'Strings only', 'Archive'].map((name, i) => ({ id: `v${i}`, name, scope: i ? 'personal' : 'system' }));
 
-export interface Shown { selecting?: boolean; sheet?: boolean; grouped?: boolean; inlineFilters?: boolean }
+export interface Shown { selecting?: boolean; sheet?: boolean; grouped?: boolean; inlineFilters?: boolean; longName?: boolean; tallSheet?: boolean }
 
 function Filters() {
   return h('div', { 'data-role': 'filters', className: 'flex flex-col gap-3' }, toFilterConfig(recordings).map((config) => {
@@ -40,7 +40,10 @@ function Filters() {
   }));
 }
 
-function Screen({ kind, selecting, sheet, grouped, inlineFilters }: Shown & { kind: 'list' | 'grid' }) {
+/** Enough views for the switcher to be a menu, the one in use with a long name. */
+const manyViews = Array.from({ length: 8 }, (_, i) => ({ id: `v${i}`, name: i === 1 ? 'Everything recorded live in the old hall before the renovation, by year' : `View ${i}`, scope: 'personal' }));
+
+function Screen({ kind, selecting, sheet, grouped, inlineFilters, longName, tallSheet }: Shown & { kind: 'list' | 'grid' }) {
   const config = toViewConfig(recordings, kind, { groupBy: grouped ? 'family' : null });
   const icons = (name: string) => ({ plus: '+', share: '↗' })[name];
   return h('main', { className: 'flex flex-col gap-3 bg-background p-4 text-foreground' },
@@ -50,11 +53,11 @@ function Screen({ kind, selecting, sheet, grouped, inlineFilters }: Shown & { ki
         ? h(SelectionBar, { count: 2, operations: operations.slice(1), onRun: noop, onClose: noop, icons })
         : h(OperationBar, { operations, onRun: noop, icons })),
     h('div', { className: 'flex items-center justify-between gap-2' },
-      h(ViewSwitcher, { views, activeId: 'v1', onSelect: noop } as React.ComponentProps<typeof ViewSwitcher>),
+      h(ViewSwitcher, { views: longName ? manyViews : views, activeId: 'v1', onSelect: noop } as React.ComponentProps<typeof ViewSwitcher>),
       h(IconButton, { label: 'Filter', icon: '⚲', onPress: noop })),
     inlineFilters ? h(Filters) : null,
-    h(CollectionView, { items, config, selectedIds: selecting ? ['r0', 'r1'] : [] }),
-    h(Sheet, { open: !!sheet, title: 'Filters', onClose: noop }, h(Filters)));
+    h(CollectionView, { items, config, selectedIds: selecting ? ['r0', 'r1'] : [], onSelect: selecting ? noop : undefined }),
+    h(Sheet, { open: !!sheet, title: 'Filters', onClose: noop }, h(Filters), tallSheet ? h('div', { style: { height: 2000 } }) : null));
 }
 
 const root = createRoot(document.getElementById('root')!);
