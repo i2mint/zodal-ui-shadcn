@@ -21,6 +21,7 @@
  *   phase to hear it). Inside a modal native `<dialog>`, which makes the rest of the page inert,
  *   and inside an open popover, which a press elsewhere closes, the list is mounted in it. A trap that listens in the capture phase needs `container`: an element
  *   inside the trap.
+ * - A dialog or popover around it that closes, however far out, closes it too.
  * - One menu is open at a time; opening one closes the other.
  * - Presses give feedback (`usePress`); while an operation picked from it runs, the button shows
  *   it pending and does not open again (no second run by a double tap).
@@ -145,6 +146,19 @@ function hostOf(button: HTMLElement | null): HTMLElement {
   return within && within !== document.documentElement ? within : document.body;
 }
 
+/** Whether `node` is `outer` or inside it, shadow trees included. */
+function holds(outer: Node, node: Node | null): boolean {
+  for (let n = node; n; n = n.parentNode ?? (n as Partial<ShadowRoot>).host ?? null) if (n === outer) return true;
+  return false;
+}
+
+/** The roots that hear the events of `node` and of what is around it: its own and those outside its shadow trees. */
+function rootsOf(node: Node): Node[] {
+  const root = node.getRootNode();
+  const host = (root as Partial<ShadowRoot>).host;
+  return host ? [root, ...rootsOf(host)] : [root];
+}
+
 /** The one menu open now: opening another closes it (a keyboard can reach a second button). */
 let closeOpenMenu: (() => void) | null = null;
 
@@ -169,7 +183,7 @@ export interface RowMenuProps {
   trigger?: React.ReactNode;
   /** Stacking order of the backdrop (the list is one above) where the browser has no popover API; with it, the menu is above everything. Default {@link MENU_Z_INDEX}. */
   zIndex?: number;
-  /** Where to mount the list. Default `document.body`, or the modal `<dialog>` or open popover the button is in. */
+  /** Where to mount the list, read when the menu opens. Default `document.body`, or the modal `<dialog>` or open popover the button is in. */
   container?: HTMLElement;
   /** Classes of the trigger button. */
   className?: string;
@@ -180,9 +194,8 @@ export function RowMenu({
   label = 'More', children, operations, onRun, icons, onOpen, trigger = '⋯', zIndex = MENU_Z_INDEX, container, className = '',
 }: RowMenuProps) {
   const [open, setOpen] = React.useState(false);
-  /** Chosen once per opening: a list that moved to another place in the page would lose its focus and its layer. */
-  const [host, setHost] = React.useState<HTMLElement | null>(null);
-  const mount = container ?? host;
+  /** Where the list is, chosen once per opening: one that moved to another place in the page would lose its focus and its layer. */
+  const [mount, setMount] = React.useState<HTMLElement | null>(null);
   const [at, setAt] = React.useState<Place>({ right: 0 });
   const [running, setRunning] = React.useState<'idle' | 'pending' | 'error'>('idle');
   const button = React.useRef<HTMLButtonElement>(null);
@@ -236,18 +249,23 @@ export function RowMenu({
       window.removeEventListener('scroll', place, true);
       watch?.disconnect();
     };
-  }, [open, mount]);
+  }, [open]);
 
-  // The dialog or popover the menu is mounted in closes: so does the menu, which would stay open unseen.
+  // A dialog or popover around the button or the list closes: so does the menu, which would stay
+  // open unseen and take the next Escape. Neither event bubbles, so they are heard while captured.
   React.useEffect(() => {
-    if (!open || !mount) return;
-    const gone = (e: Event) => { if (e.target === mount && (e.type === 'close' || (e as ToggleEvent).newState === 'closed')) dismiss(); };
-    mount.addEventListener('close', gone);
-    mount.addEventListener('toggle', gone);
-    return () => {
-      mount.removeEventListener('close', gone);
-      mount.removeEventListener('toggle', gone);
+    const trig = button.current;
+    if (!open || !mount || !trig) return;
+    const gone = (e: Event) => {
+      const shut = e.type === 'close' ? (e.target as Element).tagName === 'DIALOG' : (e as ToggleEvent).newState === 'closed';
+      if (shut && (holds(e.target as Node, trig) || holds(e.target as Node, mount))) dismiss();
     };
+    const roots = new Set([...rootsOf(trig), ...rootsOf(mount)]);
+    const listen = (how: 'addEventListener' | 'removeEventListener') => {
+      for (const root of roots) for (const type of ['close', 'toggle']) root[how](type, gone, true);
+    };
+    listen('addEventListener');
+    return () => listen('removeEventListener');
   }, [open, mount, dismiss]);
 
   // A focus trap must not see the focus go from the button to the menu: it would pull it back. A
@@ -322,7 +340,7 @@ export function RowMenu({
     if (pending) return;
     if (!open) {
       setRunning((r) => (r === 'error' ? 'idle' : r));
-      setHost(hostOf(button.current));
+      setMount(container ?? hostOf(button.current));
       onOpen?.();
     }
     setOpen((o) => !o);

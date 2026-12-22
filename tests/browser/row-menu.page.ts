@@ -35,6 +35,19 @@ function CapturingTrap() {
   return h('div', { ref: box }, bar('capturing', { container: inside ?? undefined }), h('div', { ref: setInside }));
 }
 
+/** A bar in a popover in a modal dialog, or in a modal dialog in a popover: the outer one is the one closed. */
+function Nested({ kind }: { kind: string }) {
+  const outer = React.useRef<any>(null);
+  const inner = React.useRef<any>(null);
+  const popoverOutside = kind === 'dialog in popover';
+  React.useEffect(() => {
+    if (popoverOutside) { outer.current.showPopover(); inner.current.showModal(); }
+    else { outer.current.showModal(); inner.current.showPopover(); }
+  }, [popoverOutside]);
+  return h(popoverOutside ? 'div' : 'dialog', { ref: outer, id: 'outer', popover: popoverOutside ? 'manual' : undefined },
+    h(popoverOutside ? 'dialog' : 'div', { ref: inner, popover: popoverOutside ? undefined : 'manual' }, bar(kind)));
+}
+
 /** One overlay with a bar in it, by the name of its menu button. */
 function Overlay({ kind }: { kind: string }) {
   const ref = React.useRef<any>(null);
@@ -44,6 +57,7 @@ function Overlay({ kind }: { kind: string }) {
     if (kind === 'modal') ref.current.showModal();
   }, [kind]);
   if (kind === 'capturing') return h(CapturingTrap);
+  if (kind.includes(' in ')) return h(Nested, { kind });
   if (kind.endsWith('naming')) {
     const naming = h(RowMenu, { label: kind, children: (close) => h(NameInput, { label: 'New name', onDone: close }) });
     return kind === 'naming' ? naming : h(FocusScope, { trapped: true, loop: true } as any, naming);

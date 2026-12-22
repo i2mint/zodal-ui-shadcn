@@ -361,6 +361,90 @@ describe('RowMenu, third review', () => {
   });
 });
 
+describe('RowMenu, an outer overlay or a new container', () => {
+  const open = () => click(document.querySelector('[data-role=more]'));
+  const fire = (target: Element, type: string, extra: object = {}) =>
+    act(() => { target.dispatchEvent(Object.assign(new Event(type), extra)); });
+  /** A RowMenu rendered inside `<outer><inner>` elements. */
+  const nested = (outer: string, inner: string, props: object = {}) =>
+    mount(h(outer, { id: 'outer' }, h(inner, { id: 'inner' }, h(RowMenu, { operations: ops, onRun: () => {}, ...props }))));
+
+  it('closes when a dialog further out than the one it is in closes, or a popover around that dialog', () => {
+    for (const [outer, type, extra] of [['dialog', 'close', {}], ['div', 'toggle', { newState: 'closed' }]] as const) {
+      nested(outer, outer === 'dialog' ? 'div' : 'dialog');
+      open();
+      expect(menu()).not.toBeNull();
+      fire(document.getElementById('outer')!, type, extra);
+      expect(menu()).toBeNull();
+      act(() => root!.unmount());
+      container!.remove();
+    }
+  });
+
+  it('closes when the dialog around its container closes', () => {
+    const dialog = document.createElement('dialog');
+    const inside = dialog.appendChild(document.createElement('div'));
+    document.body.appendChild(dialog);
+    mount(h(RowMenu, { operations: ops, onRun: () => {}, container: inside }));
+    open();
+    expect(inside.querySelector('[role=menu]')).not.toBeNull();
+    fire(dialog, 'close');
+    expect(menu()).toBeNull();
+  });
+
+  it('stays open when something else closes, opens, or sends its own "close" event', () => {
+    const other = document.body.appendChild(document.createElement('dialog'));
+    nested('div', 'div');
+    open();
+    fire(other, 'close');
+    fire(document.getElementById('outer')!, 'toggle', { newState: 'open' });
+    fire(document.getElementById('outer')!, 'close');
+    expect(menu()).not.toBeNull();
+  });
+
+  it('closes with a dialog around the shadow tree it is in, or inside that tree', () => {
+    const dialog = document.body.appendChild(document.createElement('dialog'));
+    const shadow = dialog.appendChild(document.createElement('div')).attachShadow({ mode: 'open' });
+    const inner = shadow.appendChild(document.createElement('dialog'));
+    const at = inner.appendChild(document.createElement('div'));
+    for (const closing of [dialog, inner]) {
+      const r = createRoot(at);
+      act(() => r.render(h(RowMenu, { operations: ops, onRun: () => {}, container: at })));
+      click(at.querySelector('[data-role=more]'));
+      expect(at.querySelector('[role=menu]')).not.toBeNull();
+      fire(closing, 'close');
+      expect(at.querySelector('[role=menu]')).toBeNull();
+      act(() => r.unmount());
+    }
+  });
+
+  it('keeps the list and the focus where they are when `container` changes while it is open', () => {
+    const [first, second] = [0, 1].map(() => document.body.appendChild(document.createElement('div')));
+    const view = (at?: HTMLElement) => h(RowMenu, { operations: ops, onRun: () => {}, container: at });
+    mount(view());
+    for (const [before, after] of [[undefined, first], [first, second]] as const) {
+      act(() => root!.render(view(before)));
+      open();
+      const entry = document.activeElement;
+      act(() => root!.render(view(after)));
+      expect(document.activeElement).toBe(entry);
+      expect(menu()!.parentElement!.parentElement).toBe(before ?? document.body);
+      key(entry!, 'Escape');
+    }
+    open();
+    expect(menu()!.parentElement!.parentElement).toBe(second);
+  });
+
+  it('is mounted in the body when what it is in is <html> itself (a page in fullscreen)', () => {
+    mount(h(RowMenu, { operations: ops, onRun: () => {} }));
+    const trigger = document.querySelector('[data-role=more]') as HTMLElement;
+    const closest = trigger.closest.bind(trigger);
+    trigger.closest = ((selector: string) => (selector.includes(':modal') ? document.documentElement : closest(selector))) as Element['closest'];
+    open();
+    expect(menu()!.parentElement!.parentElement).toBe(document.body);
+  });
+});
+
 describe('NameInput', () => {
   const setup = (props: Partial<React.ComponentProps<typeof NameInput>> = {}) => {
     const done: (string | null)[] = [];
