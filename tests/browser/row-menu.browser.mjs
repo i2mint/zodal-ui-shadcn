@@ -90,6 +90,11 @@ try {
   await page.getByRole('button', { name: 'naming', exact: true }).click();
   check((await focused()) === 'New name', `a field in the menu keeps the focus it takes (${await focused()})`);
 
+  await page.evaluate(() => globalThis.show('trapped naming'));
+  await page.getByRole('button', { name: 'trapped naming', exact: true }).click();
+  await page.keyboard.type('kick');
+  check((await page.getByRole('textbox', { name: 'New name' }).inputValue()) === 'kick', `also inside a focus trap: it takes the typing (${await focused()})`);
+
   await page.evaluate(() => globalThis.show('detached'));
   await page.getByRole('button', { name: 'detached', exact: true }).click();
   check(await page.getByRole('button', { name: 'detached', exact: true }).isVisible(), 'a container that is not in the page does not take the page down');

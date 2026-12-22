@@ -254,7 +254,8 @@ export function RowMenu({
   // listener on the button itself, since React's own may sit on the same node as the trap's (`document`).
   React.useEffect(() => {
     const trig = button.current;
-    const keep = (e: FocusEvent) => { if (menu.current?.contains(e.relatedTarget as Node | null)) e.stopPropagation(); };
+    // By its role, not the ref: a field with `autoFocus` takes the focus before React sets the ref.
+    const keep = (e: FocusEvent) => { if ((e.relatedTarget as Element | null)?.closest?.('[data-role=menu]')) e.stopPropagation(); };
     trig?.addEventListener('focusout', keep);
     return () => trig?.removeEventListener('focusout', keep);
   }, []);

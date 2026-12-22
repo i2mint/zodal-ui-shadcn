@@ -44,7 +44,10 @@ function Overlay({ kind }: { kind: string }) {
     if (kind === 'modal') ref.current.showModal();
   }, [kind]);
   if (kind === 'capturing') return h(CapturingTrap);
-  if (kind === 'naming') return h(RowMenu, { label: kind, children: (close) => h(NameInput, { label: 'New name', onDone: close }) });
+  if (kind.endsWith('naming')) {
+    const naming = h(RowMenu, { label: kind, children: (close) => h(NameInput, { label: 'New name', onDone: close }) });
+    return kind === 'naming' ? naming : h(FocusScope, { trapped: true, loop: true } as any, naming);
+  }
   if (kind === 'detached') return bar(kind, { container: detached });
   if (kind === 'overlay') return h('div', { style: { position: 'fixed', inset: 0, zIndex: 9999, background: 'white' } }, bar(kind));
   if (kind === 'popover') return h('div', { ref, style: { width: 300, height: 200 } }, bar(kind));
