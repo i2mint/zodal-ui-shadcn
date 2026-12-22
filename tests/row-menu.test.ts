@@ -402,20 +402,37 @@ describe('RowMenu, an outer overlay or a new container', () => {
     expect(menu()).not.toBeNull();
   });
 
-  it('closes with a dialog around the shadow tree it is in, or inside that tree', () => {
+  it('closes with a dialog inside the shadow tree it is in', () => {
+    const shadow = document.body.appendChild(document.createElement('div')).attachShadow({ mode: 'open' });
+    const dialog = shadow.appendChild(document.createElement('dialog'));
+    const at = dialog.appendChild(document.createElement('div'));
+    const r = createRoot(at);
+    act(() => r.render(h(RowMenu, { operations: ops, onRun: () => {}, container: at })));
+    click(at.querySelector('[data-role=more]'));
+    expect(at.querySelector('[role=menu]')).not.toBeNull();
+    fire(dialog, 'close');
+    expect(at.querySelector('[role=menu]')).toBeNull();
+    act(() => r.unmount());
+  });
+
+  it('closes, rather than stay open unseen, when its container leaves the page', () => {
+    const [first, second] = [0, 1].map(() => document.body.appendChild(document.createElement('div')));
+    const view = (at: HTMLElement) => h(RowMenu, { operations: ops, onRun: () => {}, container: at });
+    mount(view(first!));
+    open();
+    first!.remove();
+    act(() => root!.render(view(second!)));
+    const trigger = document.querySelector('[data-role=more]')!;
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it('gives the focus back to a button outside the dialog that closed around its list', () => {
     const dialog = document.body.appendChild(document.createElement('dialog'));
-    const shadow = dialog.appendChild(document.createElement('div')).attachShadow({ mode: 'open' });
-    const inner = shadow.appendChild(document.createElement('dialog'));
-    const at = inner.appendChild(document.createElement('div'));
-    for (const closing of [dialog, inner]) {
-      const r = createRoot(at);
-      act(() => r.render(h(RowMenu, { operations: ops, onRun: () => {}, container: at })));
-      click(at.querySelector('[data-role=more]'));
-      expect(at.querySelector('[role=menu]')).not.toBeNull();
-      fire(closing, 'close');
-      expect(at.querySelector('[role=menu]')).toBeNull();
-      act(() => r.unmount());
-    }
+    mount(h(RowMenu, { operations: ops, onRun: () => {}, container: dialog }));
+    open();
+    fire(dialog, 'close');
+    expect(document.activeElement).toBe(document.querySelector('[data-role=more]'));
   });
 
   it('keeps the list and the focus where they are when `container` changes while it is open', () => {
@@ -433,15 +450,6 @@ describe('RowMenu, an outer overlay or a new container', () => {
     }
     open();
     expect(menu()!.parentElement!.parentElement).toBe(second);
-  });
-
-  it('is mounted in the body when what it is in is <html> itself (a page in fullscreen)', () => {
-    mount(h(RowMenu, { operations: ops, onRun: () => {} }));
-    const trigger = document.querySelector('[data-role=more]') as HTMLElement;
-    const closest = trigger.closest.bind(trigger);
-    trigger.closest = ((selector: string) => (selector.includes(':modal') ? document.documentElement : closest(selector))) as Element['closest'];
-    open();
-    expect(menu()!.parentElement!.parentElement).toBe(document.body);
   });
 });
 

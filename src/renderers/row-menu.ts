@@ -146,19 +146,6 @@ function hostOf(button: HTMLElement | null): HTMLElement {
   return within && within !== document.documentElement ? within : document.body;
 }
 
-/** Whether `node` is `outer` or inside it, shadow trees included. */
-function holds(outer: Node, node: Node | null): boolean {
-  for (let n = node; n; n = n.parentNode ?? (n as Partial<ShadowRoot>).host ?? null) if (n === outer) return true;
-  return false;
-}
-
-/** The roots that hear the events of `node` and of what is around it: its own and those outside its shadow trees. */
-function rootsOf(node: Node): Node[] {
-  const root = node.getRootNode();
-  const host = (root as Partial<ShadowRoot>).host;
-  return host ? [root, ...rootsOf(host)] : [root];
-}
-
 /** The one menu open now: opening another closes it (a keyboard can reach a second button). */
 let closeOpenMenu: (() => void) | null = null;
 
@@ -258,15 +245,23 @@ export function RowMenu({
     if (!open || !mount || !trig) return;
     const gone = (e: Event) => {
       const shut = e.type === 'close' ? (e.target as Element).tagName === 'DIALOG' : (e as ToggleEvent).newState === 'closed';
-      if (shut && (holds(e.target as Node, trig) || holds(e.target as Node, mount))) dismiss();
+      const around = e.target as Node;
+      if (shut && (around.contains(trig) || around.contains(mount))) close(); // the focus goes back to a button still seen
     };
-    const roots = new Set([...rootsOf(trig), ...rootsOf(mount)]);
+    // neither event leaves a shadow tree, so the trees of the button and the list are heard too
+    const roots = new Set([document, trig.getRootNode(), mount.getRootNode()]);
     const listen = (how: 'addEventListener' | 'removeEventListener') => {
       for (const root of roots) for (const type of ['close', 'toggle']) root[how](type, gone, true);
     };
     listen('addEventListener');
     return () => listen('removeEventListener');
-  }, [open, mount, dismiss]);
+  }, [open, mount, close]);
+
+  // The element the list is in left the page (a `container` replaced or removed): the menu closes,
+  // rather than staying open where it cannot be seen.
+  React.useEffect(() => {
+    if (open && mount && !mount.isConnected) close();
+  });
 
   // A focus trap must not see the focus go from the button to the menu: it would pull it back. A
   // listener on the button itself, since React's own may sit on the same node as the trap's (`document`).
