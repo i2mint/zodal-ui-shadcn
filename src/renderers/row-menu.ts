@@ -15,6 +15,12 @@
  * - It opens below the button, or above when there is no room; the side is chosen once per
  *   opening and kept while the list changes size (a sub-list), and the place is measured again.
  *   A list taller than the room scrolls inside itself; it never runs off the screen's edges.
+ * - It works inside a modal dialog. A focus trap that listens on the document (Radix's `FocusScope`)
+ *   does not see the focus going into the menu, so it does not pull it back; for the same reason a
+ *   `focusin` / `focusout` listener on the document hears nothing of the menu (listen in the capture
+ *   phase to hear it). Inside an open native `<dialog>`, which makes the rest of the page inert, the
+ *   list is mounted in it. A trap that listens in the capture phase needs `container`: an element
+ *   inside the trap.
  * - One menu is open at a time; opening one closes the other.
  * - Presses give feedback (`usePress`); while an operation picked from it runs, the button shows
  *   it pending and does not open again (no second run by a double tap).
@@ -73,16 +79,18 @@ export interface MenuItemProps {
   /** Why it is disabled, read by assistive technology. */
   description?: string;
   icon?: React.ReactNode;
+  /** The operation's name, as `data-operation` (a hook for hosts and tests). */
+  operation?: string;
 }
 
 /** One entry of a {@link RowMenu} (a `menuitem` button, with press feedback and a double-tap guard). */
-export function MenuItem({ children, onSelect, variant = 'default', disabled, description, icon }: MenuItemProps) {
+export function MenuItem({ children, onSelect, variant = 'default', disabled, description, icon, operation }: MenuItemProps) {
   const { props: press } = usePress(() => (disabled ? undefined : onSelect?.()));
   // focus-visible: the first entry gets the focus on opening, which a tap should not show as chosen.
   const tone = variant === 'destructive' ? 'text-destructive hover:bg-destructive/10 focus-visible:bg-destructive/10' : 'hover:bg-accent focus-visible:bg-accent';
   return h('button', {
     ...press, onPointerDown: disabled ? undefined : press.onPointerDown, type: 'button', role: 'menuitem', disabled, title: disabled ? description : undefined, 'aria-description': disabled ? description : undefined,
-    'data-variant': variant,
+    'data-variant': variant, 'data-operation': operation,
     className: `${PRESS_CLASS} flex min-h-9 w-full shrink-0 items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm outline-none ${tone} disabled:opacity-50`,
   }, icon ?? null, children);
 }
@@ -134,7 +142,7 @@ export interface RowMenuProps {
   trigger?: React.ReactNode;
   /** Stacking order of the backdrop; the list is one above. Default {@link MENU_Z_INDEX}. */
   zIndex?: number;
-  /** Where to mount the list. Default `document.body`. */
+  /** Where to mount the list. Default `document.body`, or the open native `<dialog>` the button is in. */
   container?: HTMLElement;
   /** Classes of the trigger button. */
   className?: string;
@@ -204,6 +212,8 @@ export function RowMenu({
     if (!open) return;
     closeOpenMenu?.();
     closeOpenMenu = dismiss;
+    // From the button, whose blur into the menu is kept from a focus trap (Safari does not focus a pressed button).
+    button.current?.focus({ preventScroll: true });
     entriesOf(menu.current)[0]?.focus({ preventScroll: true });
     return () => {
       if (closeOpenMenu === dismiss) closeOpenMenu = null;
@@ -265,7 +275,7 @@ export function RowMenu({
     if (children) return children(close);
     const { main, danger } = groupMenuOperations(operations ?? []);
     const item = (op: RowMenuOperation) => h(MenuItem, {
-      key: op.name, variant: op.variant === 'destructive' ? 'destructive' : 'default', disabled: op.disabled, description: op.disabledReason,
+      key: op.name, operation: op.name, variant: op.variant === 'destructive' ? 'destructive' : 'default', disabled: op.disabled, description: op.disabledReason,
       icon: op.icon ? icons?.(op.icon) : undefined,
       onSelect: () => run(op),
     }, op.label);
@@ -299,7 +309,7 @@ export function RowMenu({
     const next = e.relatedTarget as Node | null;
     if (next && !menu.current?.contains(next) && next !== button.current) dismiss();
   };
-  const host = container ?? (typeof document !== 'undefined' ? document.body : null);
+  const host = container ?? button.current?.closest<HTMLElement>('dialog[open]') ?? (typeof document !== 'undefined' ? document.body : null);
   return h('span', { className: 'relative inline-flex', 'data-zodal-row-menu': '' },
     h('button', {
       ...press,
@@ -309,6 +319,7 @@ export function RowMenu({
       className: `${PRESS_CLASS} inline-flex min-h-9 min-w-9 items-center justify-center rounded-md hover:bg-accent ${open ? 'bg-accent' : ''} ${className}`,
       onPointerDown: (e: React.PointerEvent) => { e.stopPropagation(); if (!pending) press.onPointerDown(e); }, // not the row's long press
       onContextMenu: stop,
+      onBlur: (e: React.FocusEvent) => { if (menu.current?.contains(e.relatedTarget as Node | null)) e.stopPropagation(); }, // a focus trap would pull it back
       // Its keys are not the row's (Enter opens this menu, not the row; Delete is not the row's
       // delete); Escape and Tab go on as usual, and so does a key with a modifier.
       onKeyDown: (e: React.KeyboardEvent) => { if (e.key !== 'Escape' && e.key !== 'Tab') ownKey(e); },
@@ -317,7 +328,7 @@ export function RowMenu({
       h('div', own,
         h('div', { 'aria-hidden': true, 'data-role': 'menu-backdrop', onClick: close, className: 'fixed inset-0 touch-none overscroll-contain', style: { zIndex, pointerEvents: 'auto' } }),
         h('div', {
-          ref: menu, role: 'menu', 'aria-label': label, onKeyDown: keys, onBlur: leave,
+          ref: menu, role: 'menu', 'data-role': 'menu', 'aria-label': label, onKeyDown: keys, onBlur: leave,
           className: 'fixed flex w-56 flex-col overflow-y-auto overscroll-contain rounded-md border bg-popover p-1 text-popover-foreground shadow-md',
           style: { ...at, zIndex: zIndex + 1, pointerEvents: 'auto' }, // a modal dialog sets body{pointer-events:none}
         }, entries())),

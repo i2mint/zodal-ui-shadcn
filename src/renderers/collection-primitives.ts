@@ -13,6 +13,7 @@ import React from 'react';
 import { createPortal } from 'react-dom';
 import { usePress, PressIndicator, PRESS_CLASS } from '../press.js';
 import { useTap, ConfirmButton } from './confirm-button.js';
+import { RowMenu } from './row-menu.js';
 
 const h = React.createElement;
 
@@ -129,20 +130,12 @@ export function splitOperations<T extends BarOperation>(ops: readonly T[], max: 
   return { bar, menu };
 }
 
-/** The overflow menu: a "more" icon button that opens a list of named actions. Escape or a pick closes it. */
-function MoreMenu({ items, onPick, label = 'More actions' }: { items: readonly { name: string; label: string; variant?: string }[]; onPick: (name: string) => unknown; label?: string }) {
-  const [open, setOpen] = React.useState(false);
-  if (items.length === 0) return null;
-  return h('span', { className: 'relative inline-flex', onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); } },
-    h(IconButton, { label, icon: '⋯', role: 'more', onPress: () => setOpen((o) => !o) }),
-    open ? h('div', { role: 'menu', 'data-role': 'menu', className: 'absolute right-0 top-full z-50 mt-1 flex min-w-40 flex-col rounded-md border bg-background p-1 shadow' },
-      items.map((it) => h('button', {
-        key: it.name, type: 'button', role: 'menuitem', 'data-operation': it.name, style: MENU_ITEM_STYLE,
-        className: `min-h-9 rounded px-2 py-1 text-left text-sm ${it.variant === 'destructive' ? 'text-destructive hover:bg-destructive/10' : 'hover:bg-accent'}`,
-        onClick: () => { setOpen(false); void onPick(it.name); },
-      }, it.label))) : null);
+/** The bar's overflow menu: a {@link RowMenu} of named actions (what removes something goes last). Nothing without one. */
+function MoreMenu({ items, onPick }: { items: readonly { name: string; label: string; variant?: string }[]; onPick: (name: string) => unknown }) {
+  // The icons stay on the bar: an entry is its label.
+  const operations = items.map(({ name, label, variant }) => ({ name, label, variant }));
+  return items.length === 0 ? null : h(RowMenu, { label: 'More actions', operations, onRun: (op) => onPick(op.name) });
 }
-const MENU_ITEM_STYLE = { minHeight: 36 } as React.CSSProperties;
 
 export interface OperationBarProps {
   operations: readonly BarOperation[];

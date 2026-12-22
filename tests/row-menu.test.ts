@@ -110,6 +110,7 @@ describe('RowMenu', () => {
       expect(style.bottom).toBe(`${768 - 700 + 4}px`);
       expect(style.top).toBe('');
       expect(style.right).toBe('24px');
+      expect(style.maxHeight).toBe(`${700 - 4 - 8}px`); // up to the viewport's edge, no further
     } finally {
       HTMLElement.prototype.getBoundingClientRect = proto;
     }
@@ -164,6 +165,72 @@ describe('RowMenu, review fixes', () => {
     } finally {
       HTMLElement.prototype.getBoundingClientRect = proto;
     }
+  });
+
+  it('keeps its side when the list grows, and is not placed again when nothing moved', () => {
+    let grown: () => void = () => {};
+    vi.stubGlobal('ResizeObserver', class { constructor(cb: () => void) { grown = cb; } observe() {} disconnect() {} });
+    const proto = HTMLElement.prototype.getBoundingClientRect;
+    let renders = 0;
+    try {
+      viewport(1024, 768);
+      mount(h(RowMenu, { children: () => { renders += 1; return h(MenuItem, null, 'One'); } }));
+      const trigger = document.querySelector('[data-role=more]') as HTMLElement;
+      trigger.getBoundingClientRect = rect({ top: 500, bottom: 536, right: 1000 });
+      HTMLElement.prototype.getBoundingClientRect = rect({ height: 100, width: 224 });
+      click(trigger);
+      const style = (menu() as HTMLElement).style;
+      expect(style.top).toBe('540px');
+      HTMLElement.prototype.getBoundingClientRect = rect({ height: 400, width: 224 }); // fits only above now
+      const before = renders;
+      act(() => grown());
+      expect([style.top, style.bottom, style.maxHeight]).toEqual(['540px', '', `${768 - 8 - 540}px`]);
+      act(() => { window.dispatchEvent(new Event('scroll')); });
+      expect(renders).toBe(before);
+      trigger.getBoundingClientRect = rect({ top: 400, bottom: 436, right: 1000 });
+      act(() => { window.dispatchEvent(new Event('scroll')); });
+      expect(style.top).toBe('440px'); // it does follow its button
+    } finally {
+      HTMLElement.prototype.getBoundingClientRect = proto;
+      vi.unstubAllGlobals();
+    }
+  });
+
+  /** A focus trap as Radix's `FocusScope` makes one: two listeners on the document. */
+  function trap(scope: HTMLElement): () => void {
+    let last: HTMLElement | null = null;
+    const focusin = (e: FocusEvent) => { if (scope.contains(e.target as Node)) last = e.target as HTMLElement; else last?.focus(); };
+    const focusout = (e: FocusEvent) => { if (e.relatedTarget !== null && !scope.contains(e.relatedTarget as Node)) last?.focus(); };
+    document.addEventListener('focusin', focusin);
+    document.addEventListener('focusout', focusout);
+    return () => { document.removeEventListener('focusin', focusin); document.removeEventListener('focusout', focusout); };
+  }
+
+  it('a focus trap around the row does not pull the focus out of the menu', () => {
+    const c = mount(h('div', null, h('input'), h(RowMenu, { operations: ops, onRun: () => {} })));
+    const release = trap(c);
+    try {
+      const trigger = c.querySelector('[data-role=more]') as HTMLElement;
+      act(() => c.querySelector('input')!.focus()); // Safari: pressing the button leaves the focus where it was
+      click(trigger);
+      expect(document.activeElement!.textContent).toBe('Use');
+      key(document.activeElement!, 'ArrowDown');
+      expect(document.activeElement!.textContent).toBe('Rename');
+      key(document.activeElement!, 'Escape');
+      expect(document.activeElement).toBe(trigger);
+      const outside = document.body.appendChild(document.createElement('input'));
+      act(() => outside.focus());
+      expect(document.activeElement).toBe(trigger); // the trap still holds
+    } finally {
+      release();
+    }
+  });
+
+  it('inside an open native dialog the list is mounted in it, else on the body', () => {
+    const c = mount(h('dialog', { open: true }, h(RowMenu, { operations: ops, onRun: () => {} })));
+    click(c.querySelector('[data-role=more]'));
+    expect(c.querySelector('dialog')!.contains(menu())).toBe(true);
+    expect(document.activeElement!.textContent).toBe('Use');
   });
 
   it('a field inside the menu keeps its own Escape', () => {
