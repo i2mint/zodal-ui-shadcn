@@ -95,7 +95,7 @@ export function ViewSwitcher(props: ViewSwitcherProps) {
     const opt = (v: SwitcherView) => h('option', { key: v.id, value: v.id }, v.name);
     body = h('select', {
       'aria-label': label, 'data-role': 'menu', value: activeId,
-      className: 'min-h-9 max-w-full text-base rounded border bg-background px-2 text-sm',
+      className: 'min-h-9 max-w-full overflow-hidden text-base rounded border bg-background px-2 text-sm',
       onChange: (e: React.ChangeEvent<HTMLSelectElement>) => void onSelect(e.target.value),
     }, pinned.length ? [h('optgroup', { key: 'pinned', label: 'Pinned' }, pinned.map(opt)), h('optgroup', { key: 'all', label: 'All views' }, rest.map(opt))] : views.map(opt));
   } else {
@@ -112,7 +112,7 @@ export function ViewSwitcher(props: ViewSwitcherProps) {
   }
 
   const canSave = modified && onSave && active?.scope !== 'system';
-  return h('div', { 'data-zodal-view-switcher': '', 'data-presentation': presentation, className: 'flex min-w-0 flex-wrap items-center gap-2' },
+  return h('div', { 'data-zodal-view-switcher': '', 'data-presentation': presentation, className: 'flex min-w-24 max-w-full flex-wrap items-center gap-2' },
     body,
     modified ? h('span', { 'data-role': 'modified', className: 'rounded border border-primary px-2 py-0.5 text-xs font-medium text-primary' }, 'Modified') : null,
     canSave ? h(PressButton, { label: 'Save', run: onSave!, role: 'save' }) : null,

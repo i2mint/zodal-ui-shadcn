@@ -380,7 +380,7 @@ The frame around a generated table or list, usable on its own: `IconButton` (a r
 
 They use only theme-token classes, so a shadcn / tweakcn theme applies unchanged (see [Theme tokens](#theme-tokens)).
 
-Together they leave the screen to the collection: with a title, the bar and the saved views above it, the first item's name is within the top 30% of a 390 by 844 phone screen, as a list or a grid of items without a cover image, also with a plain selection bar (`pnpm test:browser` checks it). A cover, or a refusal line on the bar, takes its own height. Put the generated filters in the `Sheet`: inline, they push the first item below that.
+Together they leave the screen to the collection: with a title, the bar and the saved views above it, the first item's name is within the top 30% of a 390 by 844 phone screen, as a list or a grid of items without a cover image, grouped or with a plain selection bar (`pnpm test:browser` checks it). A cover, a refusal line on the bar, or a grid both grouped and in selection takes more. Put the generated filters in the `Sheet`: inline, they push the first item below that.
 
 ### A row's "more" menu and a name typed in place
 
