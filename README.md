@@ -59,7 +59,8 @@ console.table(scores);
 | `FieldsetInput` | `editWidget: 'fieldset'` (options forms) | A nested object's fields inside a `<fieldset>` |
 | `PasswordInput` | `editWidget: 'password'` (options forms) | Masked; never prefilled from a stored value |
 | `CodeNote` | `editWidget: 'code'` (options forms) | "Supplied in code" note, never an input |
-| `TagInput` | `array` and `set` (`type: 'tags'`), or `editWidget: 'tags'` | Chip input (writes a `Set` for a `set` field): add with Enter or comma, remove with Backspace or a chip's button; options or `context.suggest` |
+| `SetInput` | `set` | `TagInput`, writing a `Set`; read-only when the set holds objects or dates |
+| `TagInput` | `array` (`type: 'tags'`), or `editWidget: 'tags'` | Chip input: add with Enter or comma, remove with Backspace or a chip's button; options or `context.suggest` |
 
 ### Filter Renderers (data filtering)
 

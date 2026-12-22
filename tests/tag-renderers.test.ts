@@ -259,7 +259,7 @@ describe('a set field (#8)', () => {
   const winnerOf = (name: string, mode: 'form' | 'cell') => createShadcnRegistry().explain(collection.fieldAffordances[name]!, { mode })[0]!.name;
 
   it('gets the chip input, starts from a Set and writes a Set its schema takes', () => {
-    expect([winnerOf('kinds', 'form'), winnerOf('kinds', 'cell')]).toEqual(['TagInput', 'ArrayCell']);
+    expect([winnerOf('kinds', 'form'), winnerOf('kinds', 'cell')]).toEqual(['SetInput', 'ArrayCell']);
     const given = new Set(['wav']);
     const { root, input, last } = renderTags(configOf('kinds'), given);
     expect(chipLabels(root)).toHaveLength(1);
@@ -271,6 +271,17 @@ describe('a set field (#8)', () => {
     key(input, 'Backspace');
     key(input, 'Backspace');
     expect(last()).toBeInstanceOf(Set);
+  });
+
+  it('shows a set of objects or dates read-only, by its contents', () => {
+    const SetInput = createShadcnRegistry().resolve(collection.fieldAffordances.kinds!, { mode: 'form' });
+    for (const [value, shown] of [[new Set([{ a: 1 }]), '{"a":1}'], [new Set([new Date(0)]), '1970-01-01']] as const) {
+      const { root, input } = renderTags(configOf('kinds'), value, undefined, SetInput);
+      expect(input.readOnly).toBe(true);
+      expect(input.value).toContain(shown);
+      expect(root.textContent).not.toContain('[object Object]');
+    }
+    expect(chipLabels(renderTags(configOf('kinds'), new Set(['wav']), undefined, SetInput).root)).toHaveLength(1);
   });
 
   it('keeps the values it holds as they are, and an array field still writes an array', () => {

@@ -141,7 +141,7 @@ describe('which renderer wins, per mode (pinned)', () => {
     ['form', { zodType: 'date' }, 'DateInput'],
     ['form', { zodType: 'array' }, 'TagInput'],
     ['form', { zodType: 'object' }, 'ReadOnlyInput (fallback)'],
-    ['form', { zodType: 'set' }, 'TagInput'],
+    ['form', { zodType: 'set' }, 'SetInput'],
     ['form', { zodType: 'bigint' }, 'BigIntInput'],
     ['filter', { zodType: 'string', filterable: 'search' }, 'TextFilter'],
     ['filter', { zodType: 'string', filterable: 'exact' }, 'TextFilter (fallback)'],
