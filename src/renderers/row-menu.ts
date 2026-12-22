@@ -21,7 +21,7 @@
  *   phase to hear it). Inside a modal native `<dialog>`, which makes the rest of the page inert,
  *   and inside an open popover, which a press elsewhere closes, the list is mounted in it. A trap that listens in the capture phase needs `container`: an element
  *   inside the trap.
- * - A dialog or popover around it that closes, however far out, closes it too.
+ * - A dialog or popover around it that closes, however far out in its document or shadow tree, closes it too.
  * - One menu is open at a time; opening one closes the other.
  * - Presses give feedback (`usePress`); while an operation picked from it runs, the button shows
  *   it pending and does not open again (no second run by a double tap).
