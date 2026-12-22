@@ -121,6 +121,8 @@ registry.register({
 });
 ```
 
+Add `|| field.zodType === 'set'` to the tester for `set` fields too.
+
 Form and filter components take `{ field: { value, onChange }, config, context?, affordance? }`: `@zodal/ui`'s `FieldRenderProps` with `field` kept as the value binding this package has always used (its `affordance` moves to `affordance`), so existing call sites keep working.
 
 Each fallback matches only its own mode, so a form or a filter never resolves to a table cell. Other types (object, record, map, union, `bigint`, ...) have no fallback filter: unless a specific filter matches (a `bigint` inferred as `range` gets `RangeFilter`), `registry.resolve(field, { mode: 'filter' })` returns `null`.
