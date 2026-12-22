@@ -106,6 +106,15 @@ try {
   await page.waitForTimeout(100);
   check((await page.getByRole('menu', { includeHidden: true }).count()) === 0, 'the menu closes with the popover it is in');
 
+  for (const kind of ['popover in dialog', 'dialog in popover']) {
+    await page.evaluate((k) => globalThis.show(k), kind);
+    await page.getByRole('button', { name: kind, exact: true }).click();
+    await page.getByRole('menu').waitFor();
+    await page.evaluate(() => { const outer = document.getElementById('outer'); if (outer.tagName === 'DIALOG') outer.close(); else outer.hidePopover(); });
+    await page.waitForTimeout(100);
+    check((await page.getByRole('menu', { includeHidden: true }).count()) === 0, `${kind}: the menu closes when the outer one does`);
+  }
+
   // Fullscreen makes <html> "modal"; leaving it with the menu open must not move the list.
   await page.evaluate(() => globalThis.show('overlay'));
   await page.evaluate(() => addEventListener('click', () => document.documentElement.requestFullscreen(), { once: true, capture: true }));
