@@ -262,7 +262,7 @@ const Field = registry.resolve(formFieldAffordance(fa, config), ctx);
 - Controls are at least 44 px under a coarse pointer (`minTarget` to change it); on a narrow screen the list is a bottom sheet.
 - "Clear history" clears at once; Undo stays offered for 10 seconds, even if the list is closed and reopened. A store failure (a pick, a pin, a clear) is shown in the list, and a refused pick leaves the field as it was.
 
-For your own field renderers: `FieldHistory` attaches the button and list to any input or textarea (`history`, `config`, `label`, `value`, `onChange`, `fieldRef`), and `useFieldHistory(history, scope)`, `HistoryButton` and `HistoryList` are the pieces it is made of. Record what was used with `recordUse(fields, values, { history })` and start over with `startNewItem(...)`, both from `@zodal/ui`. The types (`FieldHistoryStore`, `HistoryEntry`) are declared here structurally until a `@zodal/ui` that has them is on npm. Design: [field-input-history.md](https://github.com/i2mint/zodal/blob/main/docs/research/field-input-history.md).
+For your own field renderers: `FieldHistory` attaches the button and list to any input or textarea (`history`, `config`, `label`, `value`, `onChange`, `fieldRef`), and `useFieldHistory(history, scope)`, `HistoryButton` and `HistoryList` are the pieces it is made of. Record what was used with `recordUse(fields, values, { history })` and start over with `startNewItem(...)`, both from `@zodal/ui`. The types (`FieldHistoryStore`, `HistoryEntry`) are `@zodal/ui`'s, exported again. Design: [field-input-history.md](https://github.com/i2mint/zodal/blob/main/docs/research/field-input-history.md).
 
 ## Options forms (settings, provider options)
 
@@ -288,7 +288,7 @@ A fieldset binds each child to the last segment of its `path` and writes the who
 
 A password input holds only what the person types, never the stored value, and clears it when the value changes from outside (a save, a reset). It shows `(unchanged)` as its placeholder while a value is stored, and writes `undefined`, never `''`, when emptied again: "no new value". Inside a fieldset that puts the stored secret back under its key; at the top level, your `onChange` decides (keep the stored secret when it receives `undefined` for a `secret` field).
 
-The `OptionsFormField` type is declared here structurally (`src/options-form-types.ts`); `@zodal/ui` exports an `OptionsFormField` too, and adopting it is a follow-up.
+The `OptionsFormField` type is `@zodal/ui`'s, exported again.
 
 ## Theme tokens
 

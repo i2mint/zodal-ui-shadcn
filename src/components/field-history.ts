@@ -15,53 +15,24 @@
  *   Alt+ArrowDown on the field opens the list. The package's text and textarea renderers attach
  *   it when `context.history` and `config.history` are both set; an app attaches it to its own.
  *
- * Plain HTML through React, no new dependency. `historyLine`, `relativeTime` and the two
- * constants are local copies of `@zodal/ui`'s (the `@zodal/ui` on npm this package builds against
- * predates them); they become re-exports once it is published. Design: i2mint/zodal
- * `docs/research/field-input-history.md` §4 and §6.4.
+ * Plain HTML through React, no new dependency. `historyLine`, `relativeTime`,
+ * `HISTORY_FILTER_THRESHOLD` and `HISTORY_UNDO_MS` are `@zodal/ui`'s, exported again. Design:
+ * i2mint/zodal `docs/research/field-input-history.md` §4 and §6.4.
  */
 
 import React from 'react';
+import { HISTORY_FILTER_THRESHOLD, HISTORY_UNDO_MS, historyLine, relativeTime } from '@zodal/ui';
 import { usePress, PRESS_CLASS } from '../press.js';
 import type { FieldHistoryStore, HistoryEntry, HistoryReason } from '../history-types.js';
 
+export { HISTORY_FILTER_THRESHOLD, HISTORY_UNDO_MS, historyLine, relativeTime };
+
 const h = React.createElement;
 
-/** Above this many entries the list shows a filter (APG recommends type-ahead above 7). */
-export const HISTORY_FILTER_THRESHOLD = 7;
-/** How long "History cleared. Undo" stays offered, in ms (a local copy of `@zodal/ui`'s, which the npm version predates). */
-export const HISTORY_UNDO_MS = 10_000;
 /** The default smallest touch target under a coarse pointer, in CSS px (WCAG 2.5.5 enhanced); each component takes `minTarget`. */
 export const HISTORY_TOUCH_TARGET_PX = 44;
 /** The query that marks a coarse (touch) pointer. */
 const COARSE_POINTER = '(pointer: coarse)';
-
-// ============================================================================
-// Display helpers
-// ============================================================================
-
-/**
- * How a value reads in one row: its first non-empty line, and how many more lines it has
- * (`extraLines`, 0 for a one-line value).
- */
-export function historyLine(value: string): { first: string; extraLines: number } {
-  const lines = value.split(/\r\n|\r|\n/);
-  const first = lines.find((l) => l.trim() !== '') ?? '';
-  return { first: first.trim(), extraLines: lines.length - 1 };
-}
-
-/** A compact relative time: "just now", "5 min ago", "2 h ago", "3 d ago", else the date. */
-export function relativeTime(at: number, now: number = Date.now()): string {
-  const s = Math.max(0, Math.round((now - at) / 1000));
-  if (s < 45) return 'just now';
-  const min = Math.round(s / 60);
-  if (min < 60) return `${min} min ago`;
-  const hours = Math.round(min / 60);
-  if (hours < 24) return `${hours} h ago`;
-  const days = Math.round(hours / 24);
-  if (days < 30) return `${days} d ago`;
-  return new Date(at).toLocaleDateString();
-}
 
 /** Is the pointer coarse (a finger)? Tracks changes; false where `matchMedia` is unavailable. */
 export function useCoarsePointer(): boolean {
