@@ -127,21 +127,22 @@ const LAYER_STYLE = { inset: '0', width: 'auto', height: 'auto', margin: '0', pa
  * where it is mounted, stacked by `zIndex`.
  */
 function raise(layer: HTMLElement | null) {
-  if (!layer || typeof layer.showPopover !== 'function') return;
+  if (!layer?.isConnected || typeof layer.showPopover !== 'function') return; // in a detached `container` it would throw
   layer.setAttribute('popover', 'manual');
   Object.assign(layer.style, LAYER_STYLE);
   layer.showPopover();
 }
 
 /** Where a button's menu is mounted: in the modal dialog or open popover it is in (a press anywhere else is outside those), else `body`. */
-function hostOf(button: HTMLElement | null): HTMLElement | null {
+function hostOf(button: HTMLElement | null): HTMLElement {
   let within: HTMLElement | null | undefined;
   try {
     within = button?.closest<HTMLElement>(':modal, :popover-open');
   } catch { // a browser that lacks one of the two selectors
     within = button?.closest<HTMLElement>('dialog[open]');
   }
-  return within ?? (typeof document !== 'undefined' ? document.body : null);
+  // A page in fullscreen is "modal" itself: its place is still `body`.
+  return within && within !== document.documentElement ? within : document.body;
 }
 
 /** The one menu open now: opening another closes it (a keyboard can reach a second button). */
@@ -179,6 +180,9 @@ export function RowMenu({
   label = 'More', children, operations, onRun, icons, onOpen, trigger = '⋯', zIndex = MENU_Z_INDEX, container, className = '',
 }: RowMenuProps) {
   const [open, setOpen] = React.useState(false);
+  /** Chosen once per opening: a list that moved to another place in the page would lose its focus and its layer. */
+  const [host, setHost] = React.useState<HTMLElement | null>(null);
+  const mount = container ?? host;
   const [at, setAt] = React.useState<Place>({ right: 0 });
   const [running, setRunning] = React.useState<'idle' | 'pending' | 'error'>('idle');
   const button = React.useRef<HTMLButtonElement>(null);
@@ -232,7 +236,19 @@ export function RowMenu({
       window.removeEventListener('scroll', place, true);
       watch?.disconnect();
     };
-  }, [open]);
+  }, [open, mount]);
+
+  // The dialog or popover the menu is mounted in closes: so does the menu, which would stay open unseen.
+  React.useEffect(() => {
+    if (!open || !mount) return;
+    const gone = (e: Event) => { if (e.target === mount && (e.type === 'close' || (e as ToggleEvent).newState === 'closed')) dismiss(); };
+    mount.addEventListener('close', gone);
+    mount.addEventListener('toggle', gone);
+    return () => {
+      mount.removeEventListener('close', gone);
+      mount.removeEventListener('toggle', gone);
+    };
+  }, [open, mount, dismiss]);
 
   // A focus trap must not see the focus go from the button to the menu: it would pull it back. A
   // listener on the button itself, since React's own may sit on the same node as the trap's (`document`).
@@ -243,14 +259,17 @@ export function RowMenu({
     return () => trig?.removeEventListener('focusout', keep);
   }, []);
 
-  // Opened: any other menu closes, and the focus goes to the first entry (once per opening).
+  // Opened: any other menu closes, and the focus goes to the first entry (once per opening), unless
+  // the menu's own content took it already (a name field).
   React.useEffect(() => {
     if (!open) return;
     closeOpenMenu?.();
     closeOpenMenu = dismiss;
-    // From the button, whose blur into the menu is kept from a focus trap (Safari does not focus a pressed button).
-    button.current?.focus({ preventScroll: true });
-    entriesOf(menu.current)[0]?.focus({ preventScroll: true });
+    if (!menu.current?.contains(document.activeElement)) {
+      // From the button, whose blur into the menu is kept from a focus trap (Safari does not focus a pressed button).
+      button.current?.focus({ preventScroll: true });
+      entriesOf(menu.current)[0]?.focus({ preventScroll: true });
+    }
     return () => {
       if (closeOpenMenu === dismiss) closeOpenMenu = null;
     };
@@ -302,6 +321,7 @@ export function RowMenu({
     if (pending) return;
     if (!open) {
       setRunning((r) => (r === 'error' ? 'idle' : r));
+      setHost(hostOf(button.current));
       onOpen?.();
     }
     setOpen((o) => !o);
@@ -345,7 +365,6 @@ export function RowMenu({
     const next = e.relatedTarget as Node | null;
     if (next && !menu.current?.contains(next) && next !== button.current) dismiss();
   };
-  const host = container ?? (open ? hostOf(button.current) : null);
   return h('span', { className: 'relative inline-flex', 'data-zodal-row-menu': '' },
     h('button', {
       ...press,
@@ -359,7 +378,7 @@ export function RowMenu({
       // delete); Escape and Tab go on as usual, and so does a key with a modifier.
       onKeyDown: (e: React.KeyboardEvent) => { if (e.key !== 'Escape' && e.key !== 'Tab') ownKey(e); },
     }, trigger),
-    open && host ? createPortal(
+    open && mount ? createPortal(
       h('div', own,
         h('div', { 'aria-hidden': true, 'data-role': 'menu-backdrop', onClick: close, className: 'fixed inset-0 touch-none overscroll-contain', style: { zIndex, pointerEvents: 'auto' } }),
         h('div', {
@@ -367,7 +386,7 @@ export function RowMenu({
           className: 'fixed flex w-56 flex-col overflow-y-auto overscroll-contain rounded-md border bg-popover p-1 text-popover-foreground shadow-md',
           style: { ...at, zIndex: zIndex + 1, pointerEvents: 'auto' }, // a modal dialog sets body{pointer-events:none}
         }, entries())),
-      host) : null);
+      mount) : null);
 }
 
 export interface NameInputProps {

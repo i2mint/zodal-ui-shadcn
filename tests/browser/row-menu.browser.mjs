@@ -76,6 +76,44 @@ try {
     check((await page.getByRole('menu').count()) === 0 && (await button.isVisible()), `${kind}: a press outside closes the menu, and only the menu`);
   }
 
+  // The layer is only a place: nothing of the browser's own popover style is left on it.
+  await page.evaluate(() => globalThis.show('overlay'));
+  await page.getByRole('button', { name: 'overlay', exact: true }).click();
+  const layer = await page.getByRole('menu').evaluate((list) => {
+    const at = list.parentElement;
+    const { backgroundColor, borderTopWidth, paddingTop, overflow } = getComputedStyle(at);
+    return JSON.stringify([at.popover, backgroundColor, borderTopWidth, paddingTop, overflow, at.offsetWidth, at.offsetHeight]);
+  });
+  check(layer === '["manual","rgba(0, 0, 0, 0)","0px","0px","visible",800,600]', `the layer covers the window and draws nothing (${layer})`);
+
+  await page.evaluate(() => globalThis.show('naming'));
+  await page.getByRole('button', { name: 'naming', exact: true }).click();
+  check((await focused()) === 'New name', `a field in the menu keeps the focus it takes (${await focused()})`);
+
+  await page.evaluate(() => globalThis.show('detached'));
+  await page.getByRole('button', { name: 'detached', exact: true }).click();
+  check(await page.getByRole('button', { name: 'detached', exact: true }).isVisible(), 'a container that is not in the page does not take the page down');
+
+  await page.evaluate(() => globalThis.show('popover'));
+  const inPopover = page.getByRole('button', { name: 'popover', exact: true });
+  await inPopover.click();
+  await page.evaluate(() => document.querySelector('[popover=auto]').hidePopover());
+  await page.waitForTimeout(100);
+  check((await page.getByRole('menu', { includeHidden: true }).count()) === 0, 'the menu closes with the popover it is in');
+
+  // Fullscreen makes <html> "modal"; leaving it with the menu open must not move the list.
+  await page.evaluate(() => globalThis.show('overlay'));
+  await page.evaluate(() => addEventListener('click', () => document.documentElement.requestFullscreen(), { once: true, capture: true }));
+  await page.mouse.click(700, 500);
+  await page.waitForFunction(() => document.fullscreenElement);
+  const inFullscreen = page.getByRole('button', { name: 'overlay', exact: true });
+  await inFullscreen.click();
+  check(await page.getByRole('menu').evaluate((list) => list.parentElement.parentElement === document.body), 'fullscreen: the list is mounted in the body');
+  await page.evaluate(async () => { await document.exitFullscreen(); globalThis.show('overlay'); });
+  await page.waitForTimeout(100);
+  const [from, left] = [await inFullscreen.boundingBox(), await page.getByRole('menu').boundingBox()];
+  check(left.x >= 8 && Math.abs(left.y - (from.y + from.height + 4)) < 1 && (await entry()) === 'Use', `fullscreen left: the open menu keeps its place and its focus (${JSON.stringify([left.x, left.y].map(Math.round))}, ${await entry()})`);
+
   page = await browser.newPage({ viewport: { width: 800, height: 600 } });
   await page.setContent('<!doctype html><html><head></head><body></body></html>');
   await page.addScriptTag({ content: script });

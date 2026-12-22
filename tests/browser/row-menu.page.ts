@@ -5,7 +5,7 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { FocusScope } from '@radix-ui/react-focus-scope';
-import { OperationBar, RowMenu } from '../../src/index.js';
+import { NameInput, OperationBar, RowMenu } from '../../src/index.js';
 
 const h = React.createElement;
 const operations = [{ name: 'use', label: 'Use' }, { name: 'rename', label: 'Rename' }, { name: 'trash', label: 'Trash', variant: 'destructive' }];
@@ -15,6 +15,7 @@ const menu = (label: string) => h(RowMenu, { label, operations, onRun: (op) => {
 
 /** A bar whose operations are all in its "more" menu. */
 const bar = (label: string, menuProps = {}) => h(OperationBar, { operations: operations.map((o) => ({ ...o, placement: 'menu' as const })), menuProps: { label, ...menuProps }, onRun: (op) => { ran.push(`${label}:${op.name}`); } });
+const detached = document.createElement('div');
 const centred = { position: 'fixed', top: '50%', left: '50%', transform: 'translate(-50%, -50%)', width: 200, height: 120 } as const;
 
 /** An overlay whose trap takes every press outside it before anyone else sees it. */
@@ -43,6 +44,8 @@ function Overlay({ kind }: { kind: string }) {
     if (kind === 'modal') ref.current.showModal();
   }, [kind]);
   if (kind === 'capturing') return h(CapturingTrap);
+  if (kind === 'naming') return h(RowMenu, { label: kind, children: (close) => h(NameInput, { label: 'New name', onDone: close }) });
+  if (kind === 'detached') return bar(kind, { container: detached });
   if (kind === 'overlay') return h('div', { style: { position: 'fixed', inset: 0, zIndex: 9999, background: 'white' } }, bar(kind));
   if (kind === 'popover') return h('div', { ref, style: { width: 300, height: 200 } }, bar(kind));
   return h('dialog', { ref, style: { ...centred, margin: 0 } }, bar(kind)); // moved with a transform: shown or modal
