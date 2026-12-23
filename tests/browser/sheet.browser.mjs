@@ -1,0 +1,181 @@
+// Browser check for Sheet under a finger (i2mint/zodal-ui-shadcn#75): on a phone-sized touch screen in
+// headless Chromium, with real touch input (the devtools protocol, so the browser scrolls as it would),
+// the page behind an open sheet stays where it is, the sheet's own content scrolls, and a swipe down
+// from its top moves it along and closes it. Not covered: Safari, whose scrolling differs.
+//
+// Run: pnpm test:browser (needs a Chromium for playwright-core).
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { build } from 'tsup';
+import { chromium } from 'playwright-core';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const out = mkdtempSync(join(tmpdir(), 'zodal-sheet-'));
+let browser;
+let failures = 0;
+const check = (ok, message) => {
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${message}`);
+  if (!ok) failures += 1;
+};
+// The classes that place the sheet, as Tailwind gives them.
+const css = `body{margin:0}.fixed{position:fixed}.absolute{position:absolute}.inset-0{inset:0}.inset-x-0{left:0;right:0}.inset-y-0{top:0;bottom:0}.right-0{right:0}.bottom-0{bottom:0}
+.flex{display:flex}.flex-col{flex-direction:column}.max-h-\\[85vh\\]{max-height:85vh}.w-96{width:24rem}.max-w-full{max-width:80%}.overflow-y-auto{overflow-y:auto}.overscroll-contain{overscroll-behavior:contain}.touch-none{touch-action:none}.py-2{padding-block:8px}`;
+
+try {
+  await build({
+    entry: { page: join(here, 'sheet.page.ts') }, outDir: out, format: ['iife'], platform: 'browser',
+    noExternal: [/.*/], env: { NODE_ENV: 'production' }, silent: true, config: false, dts: false,
+  });
+  browser = await chromium.launch();
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const page = await context.newPage();
+  await page.setContent(`<!doctype html><html><head><meta name="viewport" content="width=device-width"><style>${css}</style></head><body><div id="root"></div></body></html>`);
+  await page.addScriptTag({ content: readFileSync(join(out, 'page.global.js'), 'utf8') });
+  const cdp = await context.newCDPSession(page);
+  const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' || type === 'touchCancel' ? [] : [{ x, y }] });
+  /** A finger from one point by `dy`, in steps; `during` runs before it is lifted. */
+  const drag = async (x, y, dy, during, dx = 0) => {
+    await touch('touchStart', x, y);
+    for (let i = 1; i <= 10; i++) await touch('touchMove', x + (dx * i) / 10, y + (dy * i) / 10);
+    const seen = await during?.();
+    await touch('touchEnd');
+    await page.waitForTimeout(250);
+    return seen;
+  };
+  const scrollY = () => page.evaluate(() => Math.round(window.scrollY));
+  const open = async (kind) => { await page.evaluate((k) => window.open_(k), kind); await page.getByRole('dialog').waitFor(); };
+  const isOpen = async () => (await page.getByRole('dialog').count()) > 0;
+  const body = () => page.evaluate(() => document.querySelector('[data-role=body]').scrollTop);
+  const panelY = () => page.evaluate(() => Math.round(document.querySelector('[role=dialog]').getBoundingClientRect().top));
+  const close = async () => { if (await isOpen()) { await page.keyboard.press('Escape'); await page.getByRole('dialog').waitFor({ state: 'detached' }); } };
+
+  await drag(200, 600, -300);
+  // The page glides on after the finger is lifted: wait until it stands still.
+  await page.evaluate(async () => {
+    for (let still = 0, last = NaN; still < 10; last = window.scrollY) {
+      await new Promise(requestAnimationFrame);
+      still = window.scrollY === last ? still + 1 : 0;
+    }
+  });
+  const at = await scrollY();
+  check(at > 100, `the page scrolls under a finger when no sheet is open (${at})`);
+
+  for (const kind of ['bottom', 'bottom long', 'side', 'side long']) {
+    await open(kind);
+    const box = await page.getByRole('dialog').boundingBox();
+    const [inX, inY] = [box.x + box.width / 2, box.y + box.height - 30];
+    await drag(20, 60, 200);
+    await drag(20, 100, -90);
+    check((await scrollY()) === at, `${kind}: a drag on the scrim leaves the page (${await scrollY()})`);
+    await drag(inX, inY, -200);
+    const down = await body();
+    check((await scrollY()) === at, `${kind}: so does one up on the panel (${await scrollY()})`);
+    check(kind.endsWith('long') ? down > 50 : down === 0, `${kind}: its content scrolls when there is more of it (${down})`);
+    if (kind.endsWith('long')) {
+      await page.evaluate(() => { document.querySelector('[data-role=body]').scrollTop = 1e6; });
+      await drag(inX, inY, -200);
+      check((await scrollY()) === at, `${kind}: nor does one past the end of its content (${await scrollY()})`);
+      await page.evaluate(() => { document.querySelector('[data-role=body]').scrollTop = 0; });
+    }
+    if (kind.startsWith('side')) {
+      await drag(inX, 200, 300);
+      check((await isOpen()) && (await scrollY()) === at, `${kind}: a swipe down does not close it`);
+      check((await page.locator('[data-role=grabber]').count()) === 0, `${kind}: it has no grabber`);
+    }
+    await close();
+    check((await scrollY()) === at, `${kind}: the page is where it was after it closes (${await scrollY()})`);
+  }
+
+  await open('bottom long');
+  const top = await panelY();
+  const moved = await drag(195, top + 10, 40, panelY);
+  check(moved === top + 40, `a pull on the grabber moves the panel along (${moved - top})`);
+  check((await isOpen()) && (await panelY()) === top, `let go early, it goes back (${(await panelY()) - top})`);
+  await drag(195, top + 10, 120);
+  check(!(await isOpen()), 'a longer one closes it');
+  await open('bottom long');
+  await drag(195, top + 200, 120);
+  check(!(await isOpen()), 'also from the content, when that is at its top');
+  await open('bottom long');
+  await page.evaluate(() => { document.querySelector('[data-role=body]').scrollTop = 400; });
+  await drag(195, top + 200, 120);
+  check((await isOpen()) && (await body()) < 400, `content that is not at its top scrolls instead (${await body()})`);
+  await page.evaluate(() => { document.querySelector('[data-role=body]').scrollTop = 0; });
+  const range = await page.locator('#range').boundingBox();
+  await drag(range.x + range.width / 2, range.y + range.height / 2, 5, undefined, 60);
+  check(Number(await page.locator('#range').inputValue()) > 60, `a slider in it still moves (${await page.locator('#range').inputValue()})`);
+  await close();
+
+  await open('bottom drags');
+  for (const id of ['panx', 'own', 'start']) {
+    const box = await page.locator(`#${id}`).boundingBox();
+    await drag(box.x + 100, box.y + 10, 120);
+    check(await isOpen(), `what has a drag of its own keeps it, and the sheet stays (${id})`);
+  }
+  const field = await page.locator('#text').boundingBox();
+  await drag(field.x + 150, field.y + 5, 0, undefined, -120);
+  check((await page.locator('#text').evaluate((el) => el.scrollLeft)) > 50, 'a long text in a field moves sideways');
+  await close();
+  await page.evaluate(() => { document.documentElement.style.setProperty('overflow-y', 'scroll', 'important'); });
+  await open('bottom');
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await close();
+  check((await scrollY()) === 0, `where the host scrolled to while it was open stays (${await scrollY()})`);
+  check((await page.evaluate(() => { const { style } = document.documentElement; return style.getPropertyValue('overflow-y') + style.getPropertyPriority('overflow-y') + style.getPropertyValue('overflow-x'); })) === 'scrollimportant', "the host's own styles come back");
+  await page.evaluate(() => { document.documentElement.style.cssText = '--o: auto; --p: 3px; overflow: var(--o); padding: var(--p)'; });
+  await open('bottom');
+  await close();
+  check((await page.evaluate(() => { const { style } = document.documentElement; return `${style.overflow} ${style.padding}`; })) === 'var(--o) var(--p)', 'also those that hold a variable');
+  await page.evaluate((y) => { document.documentElement.style.cssText = ''; window.scrollTo(0, y); }, at);
+
+  await page.evaluate((k) => {
+    const doc = document.querySelector('iframe').contentDocument;
+    doc.head.innerHTML = document.head.innerHTML;
+    window.open_(k);
+  }, 'bottom frame long');
+  const inFrame = page.frameLocator('iframe').getByRole('dialog');
+  await inFrame.waitFor();
+  await drag(195, 700, -200);
+  const scrolled = await inFrame.locator('[data-role=body]').evaluate((el) => el.scrollTop);
+  check(scrolled > 50, `in an iframe its content scrolls too (${scrolled})`);
+  await page.evaluate(() => window.open_(''));
+
+  await open('bottom');
+  await cdp.send('Emulation.setPageScaleFactor', { pageScaleFactor: 2 });
+  await drag(100, 300, -200);
+  const seen = () => page.evaluate(() => { const { offsetTop: y, offsetLeft: x } = window.visualViewport; return { x: Math.round(x), y: Math.round(y) }; });
+  const panned = (await seen()).y;
+  check(panned > 20 && (await isOpen()), `zoomed in, a finger moves what is seen (${panned})`);
+  // Where a finger lands on an element, asked of the page: what is seen is a part of it, and larger.
+  await page.evaluate(() => document.addEventListener('touchstart', (e) => { window.touched = e.composedPath()[0]; }, { capture: true }));
+  const pointOn = async (selector) => {
+    for (let y = 6; y < 840; y += 12) {
+      await touch('touchStart', 120, y);
+      const isOn = await page.evaluate((css) => !!window.touched?.closest?.(css), selector);
+      await touch('touchCancel');
+      if (isOn) return y;
+    }
+    return undefined;
+  };
+  for (let i = 0; i < 3 && (await pointOn('[role=dialog] .justify-between')) === undefined; i++) await drag(300, 500, -300); // to the panel
+  for (const [what, selector] of [['title row', '[role=dialog] .justify-between'], ['content', '[data-role=body] p']]) {
+    const [before, y] = [await seen(), await pointOn(selector)];
+    await drag(120, y ?? 0, 0, undefined, before.x > 40 ? 90 : -90);
+    const after = await seen();
+    check(y !== undefined && Math.abs(after.x - before.x) > 20 && (await isOpen()), `also from the ${what}, sideways (at ${y}: ${before.x} to ${after.x})`);
+  }
+  const y = await pointOn('[data-role=grabber]');
+  await drag(120, y ?? 0, 180);
+  check(y !== undefined && !(await isOpen()), `and a swipe down on the grabber closes it (at ${y})`);
+  await cdp.send('Emulation.setPageScaleFactor', { pageScaleFactor: 1 });
+  await close();
+
+  await drag(200, 600, -200);
+  check((await scrollY()) > at, 'the page scrolls again after it closes');
+} finally {
+  await browser?.close();
+  rmSync(out, { recursive: true, force: true });
+}
+process.exit(failures ? 1 : 0);

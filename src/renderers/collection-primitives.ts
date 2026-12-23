@@ -14,11 +14,12 @@ import { createPortal } from 'react-dom';
 import { usePress, PressIndicator, PRESS_CLASS } from '../press.js';
 import { useTap, ConfirmButton } from './confirm-button.js';
 import { RowMenu, type RowMenuProps } from './row-menu.js';
+import { holdPage, listenToTouch } from './sheet-touch.js';
+
+export { SWIPE_CLOSE_PX } from './sheet-touch.js';
 
 const h = React.createElement;
 
-/** How far (CSS px) a downward drag on a bottom sheet must travel to close it. */
-export const SWIPE_CLOSE_PX = 60;
 /** Default number of operations an {@link OperationBar} keeps on the bar before the "more" menu. */
 export const BAR_MAX = 3;
 /** The viewport width (CSS px) under which an `auto` {@link Sheet} is a bottom sheet. */
@@ -255,12 +256,17 @@ function useNarrow(): boolean {
 
 /**
  * A bottom sheet on narrow widths and a side panel on wide ones. Title and grabber; closes on a
- * scrim tap, a downward swipe on the grabber, or Escape; scrolls inside itself; mounted in a
- * portal so it renders above sticky bars. Put the generated filter config inside it.
+ * scrim tap, a downward swipe from the panel's top (it follows the finger), or Escape; scrolls
+ * inside itself; mounted in a portal so it renders above sticky bars. The page behind does not
+ * scroll while it is open. Put the generated filter config inside it.
  */
 export function Sheet({ open, onClose, title, children, placement = 'auto', container }: SheetProps) {
   const narrow = useNarrow();
-  const startY = React.useRef<number | null>(null);
+  const rootRef = React.useRef<HTMLDivElement>(null);
+  const panelRef = React.useRef<HTMLDivElement>(null);
+  const headRef = React.useRef<HTMLDivElement>(null);
+  const grabberRef = React.useRef<HTMLDivElement>(null);
+  const close = React.useRef(onClose);
   const titleId = React.useId();
   React.useEffect(() => {
     if (!open) return;
@@ -268,27 +274,26 @@ export function Sheet({ open, onClose, title, children, placement = 'auto', cont
     document.addEventListener('keydown', on);
     return () => document.removeEventListener('keydown', on);
   }, [open, onClose]);
-  if (!open || typeof document === 'undefined') return null;
   const bottom = placement === 'bottom' || (placement === 'auto' && narrow);
+  React.useEffect(() => { close.current = onClose; });
+  React.useEffect(() => (open && rootRef.current ? holdPage(rootRef.current.ownerDocument) : undefined), [open]);
+  React.useEffect(() => {
+    if (!open || !rootRef.current || !panelRef.current) return;
+    return listenToTouch({ root: rootRef.current, panel: panelRef.current, head: bottom ? headRef.current : null, grabber: grabberRef.current, onClose: () => close.current() });
+  }, [open, bottom, container]);
+  if (!open || typeof document === 'undefined') return null;
   const panel = h('div', {
-    role: 'dialog', 'aria-modal': true, 'aria-labelledby': titleId, 'data-zodal-sheet': bottom ? 'bottom' : 'side',
+    ref: panelRef, role: 'dialog', 'aria-modal': true, 'aria-labelledby': titleId, 'data-zodal-sheet': bottom ? 'bottom' : 'side',
     className: `absolute flex flex-col bg-background text-foreground shadow-lg ${bottom ? 'inset-x-0 bottom-0 max-h-[85vh] rounded-t-xl border-t' : 'inset-y-0 right-0 w-96 max-w-full border-l'}`,
   },
-    bottom ? h('div', {
-      'data-role': 'grabber', className: 'flex touch-none justify-center py-2',
-      onTouchStart: (e: React.TouchEvent) => { startY.current = e.touches[0]?.clientY ?? null; },
-      onTouchEnd: (e: React.TouchEvent) => {
-        const y = e.changedTouches[0]?.clientY;
-        if (startY.current !== null && y !== undefined && y - startY.current >= SWIPE_CLOSE_PX) onClose();
-        startY.current = null;
-      },
-    }, h('span', { className: 'h-1 w-10 rounded-full bg-muted' })) : null,
-    h('div', { className: 'flex items-center justify-between px-4 py-2' },
-      h('h2', { id: titleId, className: 'text-base font-medium' }, title),
-      h(IconButton, { label: 'Close', icon: '✕', role: 'close', onPress: onClose })),
+    h('div', { ref: headRef },
+      bottom ? h('div', { ref: grabberRef, 'data-role': 'grabber', className: 'flex touch-none justify-center py-2' }, h('span', { className: 'h-1 w-10 rounded-full bg-muted' })) : null,
+      h('div', { className: 'flex items-center justify-between px-4 py-2' },
+        h('h2', { id: titleId, className: 'text-base font-medium' }, title),
+        h(IconButton, { label: 'Close', icon: '✕', role: 'close', onPress: onClose }))),
     h('div', { 'data-role': 'body', className: 'overflow-y-auto px-4 pb-4' }, children));
   return createPortal(
-    h('div', { className: 'fixed inset-0 z-50', 'data-zodal-sheet-root': '' },
+    h('div', { ref: rootRef, className: 'fixed inset-0 z-50', 'data-zodal-sheet-root': '' },
       h('div', { 'data-role': 'scrim', className: 'absolute inset-0 bg-foreground/40', onClick: onClose }),
       panel),
     container ?? document.body);
