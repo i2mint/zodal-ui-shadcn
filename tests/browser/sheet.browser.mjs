@@ -138,11 +138,11 @@ try {
   check(scrolled > 50, `in an iframe its content scrolls too (${scrolled})`);
   await page.evaluate(() => window.open_(''));
 
-  await open('bottom long');
+  await open('bottom');
   await cdp.send('Emulation.setPageScaleFactor', { pageScaleFactor: 2 });
   await drag(100, 300, -200);
-  const panned = await page.evaluate(() => [Math.round(window.visualViewport.offsetTop), document.querySelector('[data-role=body]').scrollTop]);
-  check(panned.some((n) => n > 20) && (await isOpen()), `zoomed in, a finger moves what is seen (${panned})`);
+  const panned = await page.evaluate(() => Math.round(window.visualViewport.offsetTop));
+  check(panned > 20 && (await isOpen()), `zoomed in, a finger moves what is seen (${panned})`);
   await cdp.send('Emulation.setPageScaleFactor', { pageScaleFactor: 1 });
   await close();
 

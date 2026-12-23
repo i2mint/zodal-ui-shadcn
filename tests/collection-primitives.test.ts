@@ -134,7 +134,7 @@ describe('Sheet', () => {
   });
   it('refuses the move of a finger that would scroll the page, and follows one that pulls it down (#75)', () => {
     let closed = 0;
-    const sheet = (placement: 'bottom' | 'side') => h(Sheet, { open: true, title: 'T', placement, onClose: () => { closed++; } }, h('p', null, 'text'), h('b', { style: { touchAction: 'pan-x' } }));
+    const sheet = (placement: 'bottom' | 'side') => h(Sheet, { open: true, title: 'T', placement, onClose: () => { closed++; } }, h('p', null, 'text'), h('input', { type: 'range' }));
     mount(sheet('bottom'));
     const at = (selector: string) => document.body.querySelector(selector)!;
     const panel = at('[role=dialog]') as HTMLElement;
@@ -152,7 +152,7 @@ describe('Sheet', () => {
     };
     expect(drag(at('[data-role=scrim]'), -50)).toEqual([true, '', 0]);
     expect(drag(at('p'), 40)).toEqual([true, 'translateY(40px)', 0]);
-    expect(drag(at('b'), 90)).toEqual([false, '', 0]); // it has a drag of its own
+    expect(drag(at('input'), 90)).toEqual([false, '', 0]); // it has a drag of its own
     expect(drag(at('p'), 90, 'touchcancel')).toEqual([true, 'translateY(90px)', 0]);
     expect(panel.style.transform).toBe('');
     send(at('p'), 'touchstart', 0, 100);

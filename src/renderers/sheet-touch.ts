@@ -39,8 +39,8 @@ export function holdPage(doc: Document): () => void {
 function hold(doc: Document): () => void {
   const view = doc.defaultView;
   const el = viewportElement(doc);
-  // Each by itself: `overflow` reads empty when only one side is set.
-  const own = ['overflow-x', 'overflow-y', 'padding-right'].map((name) => [name, el.style.getPropertyValue(name), el.style.getPropertyPriority(name)] as const);
+  // The sides too: `overflow` reads empty when only one of them is set.
+  const own = ['overflow', 'overflow-x', 'overflow-y', 'padding-right'].map((name) => [name, el.style.getPropertyValue(name), el.style.getPropertyPriority(name)] as const);
   // Where the scrollbar takes room, the page would move sideways as it goes.
   const bar = view ? view.innerWidth - doc.documentElement.clientWidth : 0;
   if (bar > 0) el.style.paddingRight = `${(parseFloat(getComputedStyle(el).paddingRight) || 0) + bar}px`;
