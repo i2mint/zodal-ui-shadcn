@@ -643,4 +643,28 @@ describe('RowMenu in a shadow tree', () => {
     expect(dialog.querySelector('[role=menu]')).not.toBeNull();
     act(() => r.unmount());
   });
+
+  it('keeps the list in the button’s own tree when the overlay is a component with no slot for it', () => {
+    for (const slotName of [undefined, 'body']) {
+      document.body.innerHTML = '';
+      const pop = document.body.appendChild(document.createElement('div'));
+      pop.setAttribute('open', '');
+      const shadow = pop.attachShadow({ mode: 'open' });
+      pop.matches = (selector: string) => selector.includes(':popover-open');
+      let at: HTMLElement;
+      if (slotName) {
+        shadow.appendChild(document.createElement('slot')).name = slotName;
+        const row = pop.appendChild(document.createElement('div'));
+        row.slot = slotName;
+        at = row.attachShadow({ mode: 'open' }).appendChild(document.createElement('div'));
+      } else {
+        at = shadow.appendChild(document.createElement('div'));
+      }
+      const r = createRoot(at);
+      act(() => r.render(h(RowMenu, { operations: ops, onRun: () => {} })));
+      click(at.querySelector('[data-role=more]'));
+      expect(at.querySelector('[role=menu]')).not.toBeNull();
+      act(() => r.unmount());
+    }
+  });
 });

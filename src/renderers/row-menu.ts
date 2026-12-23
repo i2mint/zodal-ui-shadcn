@@ -179,6 +179,13 @@ function hostOf(button: HTMLElement | null): HTMLElement {
     }
     if ((node as Element).assignedSlot && node.getRootNode() === button!.getRootNode()) slotted ??= node as HTMLElement;
   }
+  // An overlay with a shadow tree of its own draws only what a slot takes: with nothing slotted on
+  // the way, the list stays in the button's tree, at its top.
+  if (within?.shadowRoot) {
+    let top = button!;
+    while (top.parentElement && top.parentElement !== within) top = top.parentElement;
+    return top;
+  }
   return within ?? document.body;
 }
 
