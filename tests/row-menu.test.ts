@@ -542,19 +542,19 @@ describe('NameInput', () => {
 });
 
 describe('RowMenu in a shadow tree', () => {
-  const inShadow = (around?: 'dialog', props: Record<string, unknown> = {}) => {
-    const outer = document.body.appendChild(document.createElement(around ?? 'div'));
-    if (around) outer.setAttribute('open', '');
+  const inShadow = () => {
+    const outer = document.body.appendChild(document.createElement('dialog'));
+    outer.setAttribute('open', '');
     const host = outer.appendChild(document.createElement('div'));
     const shadow = host.attachShadow({ mode: 'open' });
     const at = shadow.appendChild(document.createElement('div'));
     const r = createRoot(at);
-    act(() => r.render(h(RowMenu, { operations: ops, onRun: () => {}, ...props })));
-    return { outer, shadow, host, root: r, button: at.querySelector('[data-role=more]') as HTMLElement };
+    act(() => r.render(h(RowMenu, { operations: ops, onRun: () => {} })));
+    return { outer, root: r, button: at.querySelector('[data-role=more]') as HTMLElement };
   };
 
   it('is mounted in the dialog around the shadow host, and closes with it', () => {
-    const { outer, button, root: r } = inShadow('dialog');
+    const { outer, button, root: r } = inShadow();
     click(button);
     expect(menu()!.closest('dialog')).toBe(outer);
     act(() => { outer.dispatchEvent(new Event('close')); });
@@ -573,6 +573,9 @@ describe('RowMenu in a shadow tree', () => {
     act(() => r.render(h(RowMenu, { operations: ops, onRun: () => {} })));
     const button = at.querySelector('[data-role=more]')!;
     click(button);
+    // In the light tree, where the page's styles reach, and still inside the dialog through the slot.
+    expect(menu()!.getRootNode()).toBe(document);
+    expect(at.contains(menu())).toBe(true);
     act(() => { dialog.dispatchEvent(new Event('close')); });
     expect(button.getAttribute('aria-expanded')).toBe('false');
     act(() => r.unmount());
@@ -603,5 +606,26 @@ describe('RowMenu in a shadow tree', () => {
     click(button);
     await act(async () => { at.remove(); });
     expect(button.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('keeps to a web component inside the list as one entry of it', () => {
+    let inner: HTMLButtonElement | undefined;
+    const widget = (node: HTMLElement | null) => {
+      if (!node || node.shadowRoot) return;
+      inner = node.attachShadow({ mode: 'open' }).appendChild(document.createElement('button'));
+    };
+    mount(h(RowMenu, { children: () => [h('div', { key: 'w', role: 'menuitem', tabIndex: 0, ref: widget }), h(MenuItem, { key: 'x' }, 'X')] }));
+    const button = document.querySelector('[data-role=more]') as HTMLElement;
+    click(button);
+    act(() => inner!.focus());
+    key(inner!, 'ArrowDown', { composed: true });
+    expect(document.activeElement!.textContent).toBe('X');
+    act(() => inner!.focus());
+    const seen: string[] = [];
+    const listen = () => seen.push('seen');
+    document.addEventListener('keydown', listen, true);
+    key(inner!, 'Escape', { composed: true });
+    document.removeEventListener('keydown', listen, true);
+    expect([seen, document.activeElement]).toEqual([[], button]);
   });
 });
