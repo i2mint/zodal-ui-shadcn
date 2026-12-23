@@ -160,9 +160,12 @@ try {
     const after = await seen();
     check(Math.abs(after.x - before.x) > 20 && (await isOpen()), `also from the ${what}, sideways (${before.x} to ${after.x})`);
   }
+  const [, hiddenBy] = await onScreen('[data-role=grabber]');
+  if (hiddenBy < 60) await drag(300, 400, Math.min(300, 100 - hiddenBy)); // bring it into what is seen
   const [gx, gy] = await onScreen('[data-role=grabber]');
+  await page.evaluate(() => document.addEventListener('touchstart', (e) => { window.touched = e.composedPath()[0].outerHTML.slice(0, 90); }, { capture: true, once: true }));
   await drag(gx, gy, 180);
-  check(!(await isOpen()), 'and a swipe down on the grabber closes it');
+  check(!(await isOpen()), `and a swipe down on the grabber closes it (from ${Math.round(gx)}, ${Math.round(gy)}, on ${await page.evaluate(() => window.touched)})`);
   await cdp.send('Emulation.setPageScaleFactor', { pageScaleFactor: 1 });
   await close();
 
