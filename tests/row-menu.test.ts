@@ -540,3 +540,131 @@ describe('NameInput', () => {
     expect(outer).toEqual(['outer']); // the composing Enter bubbles; the Escape does not
   });
 });
+
+describe('RowMenu in a shadow tree', () => {
+  const inShadow = () => {
+    const outer = document.body.appendChild(document.createElement('dialog'));
+    outer.setAttribute('open', '');
+    const host = outer.appendChild(document.createElement('div'));
+    const shadow = host.attachShadow({ mode: 'open' });
+    const at = shadow.appendChild(document.createElement('div'));
+    const r = createRoot(at);
+    act(() => r.render(h(RowMenu, { operations: ops, onRun: () => {} })));
+    return { outer, root: r, button: at.querySelector('[data-role=more]') as HTMLElement };
+  };
+
+  it('is mounted in the dialog around the shadow host, and closes with it', () => {
+    const { outer, button, root: r } = inShadow();
+    click(button);
+    expect(menu()!.closest('dialog')).toBe(outer);
+    act(() => { outer.dispatchEvent(new Event('close')); });
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+    act(() => r.unmount());
+  });
+
+  it('closes with a dialog that holds its button through a slot', () => {
+    const host = document.body.appendChild(document.createElement('div'));
+    const shadow = host.attachShadow({ mode: 'open' });
+    const dialog = shadow.appendChild(document.createElement('dialog'));
+    dialog.setAttribute('open', '');
+    dialog.appendChild(document.createElement('slot'));
+    const at = host.appendChild(document.createElement('div'));
+    const r = createRoot(at);
+    act(() => r.render(h(RowMenu, { operations: ops, onRun: () => {} })));
+    const button = at.querySelector('[data-role=more]')!;
+    click(button);
+    // In the light tree, where the page's styles reach, and still inside the dialog through the slot.
+    expect(menu()!.getRootNode()).toBe(document);
+    expect(at.contains(menu())).toBe(true);
+    act(() => { dialog.dispatchEvent(new Event('close')); });
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+    act(() => r.unmount());
+  });
+
+  it('moves the focus with the arrows, and Escape closes it, in a `container` inside a shadow tree', () => {
+    const host = document.body.appendChild(document.createElement('div'));
+    const shadow = host.attachShadow({ mode: 'open' });
+    const at = shadow.appendChild(document.createElement('div'));
+    mount(h(RowMenu, { operations: ops, onRun: () => {}, container: at }));
+    const button = document.querySelector('[data-role=more]') as HTMLElement;
+    click(button);
+    const items = Array.from(shadow.querySelectorAll('[role=menuitem]'));
+    expect(shadow.activeElement).toBe(items[0]);
+    key(items[0]!, 'ArrowDown', { composed: true });
+    key(items[1]!, 'ArrowDown', { composed: true });
+    expect(shadow.activeElement).toBe(items[2]);
+    act(() => { window.dispatchEvent(new Event('resize')); });
+    key(items[2]!, 'Escape', { composed: true });
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(button);
+  });
+
+  it('says it is closed once its `container` is removed, with no render after it', async () => {
+    const at = document.body.appendChild(document.createElement('div'));
+    mount(h(RowMenu, { operations: ops, onRun: () => {}, container: at }));
+    const button = document.querySelector('[data-role=more]')!;
+    click(button);
+    await act(async () => { at.remove(); });
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('keeps to a web component inside the list as one entry of it', () => {
+    let inner: HTMLButtonElement | undefined;
+    const widget = (node: HTMLElement | null) => {
+      if (!node || node.shadowRoot) return;
+      inner = node.attachShadow({ mode: 'open' }).appendChild(document.createElement('button'));
+    };
+    mount(h(RowMenu, { children: () => [h('div', { key: 'w', role: 'menuitem', tabIndex: 0, ref: widget }), h(MenuItem, { key: 'x' }, 'X')] }));
+    const button = document.querySelector('[data-role=more]') as HTMLElement;
+    click(button);
+    act(() => inner!.focus());
+    key(inner!, 'ArrowDown', { composed: true });
+    expect(document.activeElement!.textContent).toBe('X');
+    act(() => inner!.focus());
+    const seen: string[] = [];
+    const listen = () => seen.push('seen');
+    document.addEventListener('keydown', listen, true);
+    key(inner!, 'Escape', { composed: true });
+    document.removeEventListener('keydown', listen, true);
+    expect([seen, document.activeElement]).toEqual([[], button]);
+  });
+
+  it('does not mount the list in a web component around the button that has no slot for it', () => {
+    const outer = document.body.appendChild(document.createElement('div'));
+    const shadow = outer.attachShadow({ mode: 'open' });
+    const dialog = shadow.appendChild(document.createElement('dialog'));
+    dialog.setAttribute('open', '');
+    dialog.appendChild(document.createElement('slot'));
+    const row = outer.appendChild(document.createElement('div'));
+    const at = row.attachShadow({ mode: 'open' }).appendChild(document.createElement('div'));
+    const r = createRoot(at);
+    act(() => r.render(h(RowMenu, { operations: ops, onRun: () => {} })));
+    click(at.querySelector('[data-role=more]'));
+    expect(dialog.querySelector('[role=menu]')).not.toBeNull();
+    act(() => r.unmount());
+  });
+
+  it('keeps the list in the button’s own tree when the overlay is a component with no slot for it', () => {
+    for (const slotName of [undefined, 'body']) {
+      document.body.innerHTML = '';
+      const pop = document.body.appendChild(document.createElement('div'));
+      pop.setAttribute('open', '');
+      const shadow = pop.attachShadow({ mode: 'open' });
+      pop.matches = (selector: string) => selector.includes(':popover-open');
+      let at: HTMLElement;
+      if (slotName) {
+        shadow.appendChild(document.createElement('slot')).name = slotName;
+        const row = pop.appendChild(document.createElement('div'));
+        row.slot = slotName;
+        at = row.attachShadow({ mode: 'open' }).appendChild(document.createElement('div'));
+      } else {
+        at = shadow.appendChild(document.createElement('div'));
+      }
+      const r = createRoot(at);
+      act(() => r.render(h(RowMenu, { operations: ops, onRun: () => {} })));
+      click(at.querySelector('[data-role=more]'));
+      expect(at.querySelector('[role=menu]')).not.toBeNull();
+      act(() => r.unmount());
+    }
+  });
+});
