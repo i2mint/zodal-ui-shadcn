@@ -1,6 +1,7 @@
 /** RowMenu and NameInput (i2mint/zodal#163): the row's "more" menu and a name typed in place. */
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import React, { act } from 'react';
+import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 import { RowMenu, MenuItem, MenuSeparator, NameInput, groupMenuOperations } from '../src/index.js';
 
@@ -599,6 +600,67 @@ describe('RowMenu in a shadow tree', () => {
     expect(document.activeElement).toBe(button);
   });
 
+  it('keeps the focus from an outer trap when a field in a `container` in a shadow tree takes it at once (#74)', () => {
+    for (const mode of ['open', 'closed'] as const) {
+      const at = document.body.appendChild(document.createElement('div')).attachShadow({ mode }).appendChild(document.createElement('div'));
+      const c = mount(h(RowMenu, { children: () => h('input', { autoFocus: true }), container: at }));
+      const button = c.querySelector('[data-role=more]') as HTMLElement;
+      button.focus();
+      const seen: Element[] = [];
+      const trap = (e: FocusEvent) => { seen.push(e.target as Element); };
+      document.addEventListener('focusout', trap);
+      click(button);
+      document.removeEventListener('focusout', trap);
+      expect((at.getRootNode() as ShadowRoot).activeElement, mode).toBe(at.querySelector('input'));
+      expect(seen.includes(button), mode).toBe(false);
+      act(() => root!.unmount());
+      c.remove();
+    }
+  });
+
+  it('... also when `onOpen` renders at once, and not when the focus goes to what is around the shadow tree (#74)', () => {
+    const panel = document.body.appendChild(document.createElement('div'));
+    panel.tabIndex = -1;
+    const at = panel.appendChild(document.createElement('div')).attachShadow({ mode: 'closed' }).appendChild(document.createElement('div'));
+    const Host = () => {
+      const [, again] = React.useState(0);
+      return h(RowMenu, { children: () => h('input', { autoFocus: true }), container: at, onOpen: () => flushSync(() => again(1)) });
+    };
+    const c = mount(h(Host));
+    const button = c.querySelector('[data-role=more]') as HTMLElement;
+    button.focus();
+    const seen: Element[] = [];
+    const trap = (e: FocusEvent) => { seen.push(e.target as Element); };
+    document.addEventListener('focusout', trap);
+    click(button);
+    expect(at.querySelector('input')).not.toBeNull();
+    expect(seen.includes(button)).toBe(false);
+    act(() => button.focus());
+    act(() => panel.focus());
+    document.removeEventListener('focusout', trap);
+    expect(seen.includes(button)).toBe(true);
+    act(() => root!.unmount());
+    c.remove();
+  });
+
+  it('closes once the page removes what its button is in, with no render after it (#74)', async () => {
+    const inTree = document.body.appendChild(document.createElement('div')).attachShadow({ mode: 'closed' }).appendChild(document.createElement('div'));
+    for (const parent of [document.body, inTree]) {
+      const around = parent.appendChild(document.createElement('div'));
+      const r = createRoot(around.appendChild(document.createElement('div')));
+      act(() => r.render(h(RowMenu, { operations: ops, onRun: () => {} })));
+      const button = around.querySelector('[data-role=more]')!;
+      click(button);
+      expect(menu()).not.toBeNull();
+      await act(async () => { parent.append(around); }); // moved, not removed
+      expect(menu()).not.toBeNull();
+      await act(async () => { around.remove(); });
+      expect(menu()).toBeNull();
+      expect(button.getAttribute('aria-expanded')).toBe('false');
+      act(() => r.unmount());
+    }
+  });
+
   it('says it is closed once its `container` is removed, with no render after it', async () => {
     const at = document.body.appendChild(document.createElement('div'));
     mount(h(RowMenu, { operations: ops, onRun: () => {}, container: at }));
@@ -666,5 +728,17 @@ describe('RowMenu in a shadow tree', () => {
       expect(at.querySelector('[role=menu]')).not.toBeNull();
       act(() => r.unmount());
     }
+  });
+
+  it('does the same when the overlay’s shadow tree is closed (#74)', () => {
+    const pop = document.body.appendChild(document.createElement('div'));
+    pop.matches = (selector: string) => selector.includes(':popover-open');
+    const at = pop.attachShadow({ mode: 'closed' }).appendChild(document.createElement('div'));
+    const r = createRoot(at);
+    act(() => r.render(h(RowMenu, { operations: ops, onRun: () => {} })));
+    click(at.querySelector('[data-role=more]'));
+    expect(pop.querySelector('[role=menu]')).toBeNull();
+    expect(at.querySelector('[role=menu]')).not.toBeNull();
+    act(() => r.unmount());
   });
 });
