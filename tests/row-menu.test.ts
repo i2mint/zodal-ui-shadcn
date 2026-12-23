@@ -540,3 +540,68 @@ describe('NameInput', () => {
     expect(outer).toEqual(['outer']); // the composing Enter bubbles; the Escape does not
   });
 });
+
+describe('RowMenu in a shadow tree', () => {
+  const inShadow = (around?: 'dialog', props: Record<string, unknown> = {}) => {
+    const outer = document.body.appendChild(document.createElement(around ?? 'div'));
+    if (around) outer.setAttribute('open', '');
+    const host = outer.appendChild(document.createElement('div'));
+    const shadow = host.attachShadow({ mode: 'open' });
+    const at = shadow.appendChild(document.createElement('div'));
+    const r = createRoot(at);
+    act(() => r.render(h(RowMenu, { operations: ops, onRun: () => {}, ...props })));
+    return { outer, shadow, host, root: r, button: at.querySelector('[data-role=more]') as HTMLElement };
+  };
+
+  it('is mounted in the dialog around the shadow host, and closes with it', () => {
+    const { outer, button, root: r } = inShadow('dialog');
+    click(button);
+    expect(menu()!.closest('dialog')).toBe(outer);
+    act(() => { outer.dispatchEvent(new Event('close')); });
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+    act(() => r.unmount());
+  });
+
+  it('closes with a dialog that holds its button through a slot', () => {
+    const host = document.body.appendChild(document.createElement('div'));
+    const shadow = host.attachShadow({ mode: 'open' });
+    const dialog = shadow.appendChild(document.createElement('dialog'));
+    dialog.setAttribute('open', '');
+    dialog.appendChild(document.createElement('slot'));
+    const at = host.appendChild(document.createElement('div'));
+    const r = createRoot(at);
+    act(() => r.render(h(RowMenu, { operations: ops, onRun: () => {} })));
+    const button = at.querySelector('[data-role=more]')!;
+    click(button);
+    act(() => { dialog.dispatchEvent(new Event('close')); });
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+    act(() => r.unmount());
+  });
+
+  it('moves the focus with the arrows, and Escape closes it, in a `container` inside a shadow tree', () => {
+    const host = document.body.appendChild(document.createElement('div'));
+    const shadow = host.attachShadow({ mode: 'open' });
+    const at = shadow.appendChild(document.createElement('div'));
+    mount(h(RowMenu, { operations: ops, onRun: () => {}, container: at }));
+    const button = document.querySelector('[data-role=more]') as HTMLElement;
+    click(button);
+    const items = Array.from(shadow.querySelectorAll('[role=menuitem]'));
+    expect(shadow.activeElement).toBe(items[0]);
+    key(items[0]!, 'ArrowDown', { composed: true });
+    key(items[1]!, 'ArrowDown', { composed: true });
+    expect(shadow.activeElement).toBe(items[2]);
+    act(() => { window.dispatchEvent(new Event('resize')); });
+    key(items[2]!, 'Escape', { composed: true });
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(button);
+  });
+
+  it('says it is closed once its `container` is removed, with no render after it', async () => {
+    const at = document.body.appendChild(document.createElement('div'));
+    mount(h(RowMenu, { operations: ops, onRun: () => {}, container: at }));
+    const button = document.querySelector('[data-role=more]')!;
+    click(button);
+    await act(async () => { at.remove(); });
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+  });
+});

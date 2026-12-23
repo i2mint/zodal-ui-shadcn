@@ -103,6 +103,27 @@ export function MenuSeparator() {
 
 type Place = { top?: number; bottom?: number; right: number; maxHeight?: number };
 
+/**
+ * A node and all that holds it as the page is drawn: through a slot it is put in, and out of a shadow
+ * tree to its host. (`closest` and `contains` stop at a shadow root and do not see a slot.)
+ */
+function* upFrom(node: Node | null | undefined): Generator<Node> {
+  for (let at = node; at; at = (at as Element).assignedSlot ?? at.parentNode ?? (at as ShadowRoot).host) yield at;
+}
+
+/** The document and every shadow tree around the nodes. */
+const treesAround = (...nodes: Node[]): Set<Node> =>
+  new Set([document, ...nodes.flatMap((node) => [...upFrom(node)].map((at) => at.getRootNode()))]);
+
+const holds = (around: Node, node: Node): boolean => [...upFrom(node)].includes(around);
+
+/** The element that has the focus, inside the shadow trees too (`document.activeElement` is only their host). */
+function focusedElement(): Element | null {
+  let at = document.activeElement;
+  while (at?.shadowRoot?.activeElement) at = at.shadowRoot.activeElement;
+  return at;
+}
+
 /** The entries a key can move to, in order. */
 const entriesOf = (menu: HTMLElement | null): HTMLElement[] =>
   Array.from(menu?.querySelectorAll<HTMLElement>('[role=menuitem]:not([disabled])') ?? []);
@@ -114,7 +135,7 @@ function moveFocus(e: React.KeyboardEvent<HTMLElement>) {
   const all = entriesOf(e.currentTarget);
   if (!all.length) return;
   e.preventDefault();
-  const at = all.indexOf(document.activeElement as HTMLElement);
+  const at = all.indexOf(focusedElement() as HTMLElement);
   const next = e.key === 'Home' ? 0 : e.key === 'End' ? all.length - 1 : (at + step + all.length) % all.length;
   all[next]!.focus();
 }
@@ -136,11 +157,19 @@ function raise(layer: HTMLElement | null) {
 
 /** Where a button's menu is mounted: in the modal dialog or open popover it is in (a press anywhere else is outside those), else `body`. */
 function hostOf(button: HTMLElement | null): HTMLElement {
-  let within: HTMLElement | null | undefined;
-  try {
-    within = button?.closest<HTMLElement>(':modal, :popover-open');
-  } catch { // a browser that lacks one of the two selectors
-    within = button?.closest<HTMLElement>('dialog[open]');
+  const isOverlay = (element: Element): boolean => {
+    try {
+      return element.matches(':modal, :popover-open');
+    } catch { // a browser that lacks one of the two selectors
+      return element.matches('dialog[open]');
+    }
+  };
+  let within: HTMLElement | undefined;
+  for (const node of upFrom(button)) {
+    if (node.nodeType === Node.ELEMENT_NODE && isOverlay(node as Element)) {
+      within = node as HTMLElement;
+      break;
+    }
   }
   // A page in fullscreen is "modal" itself: its place is still `body`.
   return within && within !== document.documentElement ? within : document.body;
@@ -189,7 +218,7 @@ export function RowMenu({
   const menu = React.useRef<HTMLDivElement>(null);
   /** Close, and give the focus back to the button when it was in the menu (or nowhere). */
   const close = React.useCallback(() => {
-    const active = typeof document !== 'undefined' ? document.activeElement : null;
+    const active = typeof document !== 'undefined' ? focusedElement() : null;
     const lost = !active || active === document.body || !!menu.current?.contains(active);
     setOpen(false);
     if (lost && button.current?.isConnected) button.current.focus({ preventScroll: true });
@@ -246,10 +275,10 @@ export function RowMenu({
     const gone = (e: Event) => {
       const shut = e.type === 'close' ? (e.target as Element).tagName === 'DIALOG' : (e as ToggleEvent).newState === 'closed';
       const around = e.target as Node;
-      if (shut && (around.contains(trig) || around.contains(mount))) close(); // the focus goes back to a button still seen
+      if (shut && (holds(around, trig) || holds(around, mount))) close(); // the focus goes back to a button still seen
     };
-    // neither event leaves a shadow tree, so the trees of the button and the list are heard too
-    const roots = new Set([document, trig.getRootNode(), mount.getRootNode()]);
+    // neither event leaves a shadow tree, so each tree around the button and the list is heard too
+    const roots = treesAround(trig, mount);
     const listen = (how: 'addEventListener' | 'removeEventListener') => {
       for (const root of roots) for (const type of ['close', 'toggle']) root[how](type, gone, true);
     };
@@ -262,6 +291,13 @@ export function RowMenu({
   React.useEffect(() => {
     if (open && mount && !mount.isConnected) close();
   });
+  // Removed by the page itself, with no render of ours after it.
+  React.useEffect(() => {
+    if (!open || !mount || typeof MutationObserver === 'undefined') return;
+    const watch = new MutationObserver(() => { if (!mount.isConnected) close(); });
+    for (const tree of treesAround(mount)) watch.observe(tree, { childList: true, subtree: true });
+    return () => watch.disconnect();
+  }, [open, mount, close]);
 
   // A focus trap must not see the focus go from the button to the menu: it would pull it back. A
   // listener on the button itself, since React's own may sit on the same node as the trap's (`document`).
@@ -279,7 +315,7 @@ export function RowMenu({
     if (!open) return;
     closeOpenMenu?.();
     closeOpenMenu = dismiss;
-    if (!menu.current?.contains(document.activeElement)) {
+    if (!menu.current?.contains(focusedElement())) {
       // From the button, whose blur into the menu is kept from a focus trap (Safari does not focus a pressed button).
       button.current?.focus({ preventScroll: true });
       entriesOf(menu.current)[0]?.focus({ preventScroll: true });
@@ -294,7 +330,7 @@ export function RowMenu({
   React.useEffect(() => {
     if (!open) return;
     const esc = (e: KeyboardEvent) => {
-      const target = e.target as Node | null;
+      const target = (e.composedPath()[0] ?? e.target) as Node | null; // `e.target` is only a shadow tree's host
       const nowhere = target === document.body || target === document.documentElement || target === document;
       // In the menu, taken here too (before a modal dialog's own capture listener would close the
       // dialog), except in a field, whose Escape is its own.
