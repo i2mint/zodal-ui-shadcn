@@ -52,6 +52,13 @@ try {
   const close = async () => { if (await isOpen()) { await page.keyboard.press('Escape'); await page.getByRole('dialog').waitFor({ state: 'detached' }); } };
 
   await drag(200, 600, -300);
+  // The page glides on after the finger is lifted: wait until it stands still.
+  await page.evaluate(async () => {
+    for (let still = 0, last = NaN; still < 10; last = window.scrollY) {
+      await new Promise(requestAnimationFrame);
+      still = window.scrollY === last ? still + 1 : 0;
+    }
+  });
   const at = await scrollY();
   check(at > 100, `the page scrolls under a finger when no sheet is open (${at})`);
 
