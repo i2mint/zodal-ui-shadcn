@@ -170,8 +170,13 @@ function hostOf(button: HTMLElement | null): HTMLElement {
   // where the button's styles do not reach. It is inside the overlay all the same. Only a node of the
   // button's own tree counts: the host around a button has no slot to show a list put in it.
   let slotted: HTMLElement | undefined;
+  // The hosts of the shadow trees that the button is in. A closed one is seen only from inside.
+  const hosts = new Set<Node | undefined>();
   for (const node of upFrom(button)) {
-    if (node.nodeType !== Node.ELEMENT_NODE) continue;
+    if (node.nodeType !== Node.ELEMENT_NODE) {
+      hosts.add((node as ShadowRoot).host);
+      continue;
+    }
     if (isOverlay(node as Element)) {
       // A page in fullscreen is "modal" itself: its place is still `body`.
       within = node === document.documentElement ? undefined : (slotted ?? (node as HTMLElement));
@@ -181,7 +186,7 @@ function hostOf(button: HTMLElement | null): HTMLElement {
   }
   // An overlay with a shadow tree of its own draws only what a slot takes: with nothing slotted on
   // the way, the list stays in the button's tree, at its top.
-  if (within?.shadowRoot) {
+  if (within && (within.shadowRoot || hosts.has(within))) {
     let top = button!;
     while (top.parentElement && top.parentElement !== within) top = top.parentElement;
     return top;
@@ -226,6 +231,8 @@ export function RowMenu({
   const [open, setOpen] = React.useState(false);
   /** Where the list is, chosen once per opening: one that moved to another place in the page would lose its focus and its layer. */
   const [mount, setMount] = React.useState<HTMLElement | null>(null);
+  /** The same while the menu is open, for a listener that hears of the focus before the list is known. */
+  const mounted = React.useRef<HTMLElement | null>(null);
   const [at, setAt] = React.useState<Place>({ right: 0 });
   const [running, setRunning] = React.useState<'idle' | 'pending' | 'error'>('idle');
   const button = React.useRef<HTMLButtonElement>(null);
@@ -300,16 +307,18 @@ export function RowMenu({
     return () => listen('removeEventListener');
   }, [open, mount, close]);
 
-  // The element the list is in left the page (a `container` replaced or removed): the menu closes,
-  // rather than staying open where it cannot be seen.
+  // The element the list is in left the page (a `container` replaced or removed), or the button did:
+  // the menu closes, rather than staying open where it cannot be seen, or over a page without its button.
+  const isGone = (): boolean => !mount?.isConnected || !button.current?.isConnected;
   React.useEffect(() => {
-    if (open && mount && !mount.isConnected) close();
+    if (!open) mounted.current = null;
+    else if (mount && isGone()) close();
   });
   // Removed by the page itself, with no render of ours after it.
   React.useEffect(() => {
     if (!open || !mount || typeof MutationObserver === 'undefined') return;
-    const watch = new MutationObserver(() => { if (!mount.isConnected) close(); });
-    for (const tree of treesAround(mount)) watch.observe(tree, { childList: true, subtree: true });
+    const watch = new MutationObserver(() => { if (isGone()) close(); });
+    for (const tree of treesAround(mount, button.current ?? mount)) watch.observe(tree, { childList: true, subtree: true });
     return () => watch.disconnect();
   }, [open, mount, close]);
 
@@ -320,8 +329,9 @@ export function RowMenu({
     // By its role, not the ref: a field with `autoFocus` takes the focus before React sets the ref.
     const keep = (e: FocusEvent) => {
       const next = e.relatedTarget as Element | null;
-      // A menu inside a shadow tree is only that tree's host from out here.
-      const shadowed = !!next?.shadowRoot && !!menu.current && holds(next, menu.current);
+      // A menu inside a shadow tree is only that tree's host from out here. By its place, not the ref, for
+      // the same reason; and by the trees, not `shadowRoot`, which a closed one does not give.
+      const shadowed = !!next && !!mounted.current && next.getRootNode() !== mounted.current.getRootNode() && holds(next, mounted.current);
       if (shadowed || next?.closest?.('[data-role=menu]')) e.stopPropagation();
     };
     trig?.addEventListener('focusout', keep);
@@ -393,7 +403,8 @@ export function RowMenu({
     if (pending) return;
     if (!open) {
       setRunning((r) => (r === 'error' ? 'idle' : r));
-      setMount(container ?? hostOf(button.current));
+      mounted.current = container ?? hostOf(button.current);
+      setMount(mounted.current);
       onOpen?.();
     }
     setOpen((o) => !o);
