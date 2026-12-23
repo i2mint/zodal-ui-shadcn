@@ -119,6 +119,19 @@ describe('Sheet', () => {
     expect(closed).toBe(3);
     expect(d.querySelector('[data-role=body]')!.className).toContain('overflow-y-auto');
   });
+  it('holds the page while it is open, and gives its styles back, also with two open (#75)', () => {
+    const html = document.documentElement;
+    html.style.overflow = 'clip';
+    const sheets = (first: boolean, second: boolean) => h('div', null,
+      h(Sheet, { open: first, title: 'A', onClose: () => {} }), h(Sheet, { open: second, title: 'B', onClose: () => {} }));
+    mount(sheets(true, true));
+    expect(html.style.overflow).toBe('hidden');
+    act(() => root!.render(sheets(false, true)));
+    expect(html.style.overflow).toBe('hidden');
+    act(() => root!.render(sheets(false, false)));
+    expect(html.style.overflow).toBe('clip');
+    html.style.overflow = '';
+  });
   it('renders nothing when closed; side panel when placement is side', () => {
     mount(h(Sheet, { open: false, title: 'T', onClose: () => {} }));
     expect(document.body.querySelector('[role=dialog]')).toBeNull();
