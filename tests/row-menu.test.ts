@@ -1,6 +1,7 @@
 /** RowMenu and NameInput (i2mint/zodal#163): the row's "more" menu and a name typed in place. */
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import React, { act } from 'react';
+import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 import { RowMenu, MenuItem, MenuSeparator, NameInput, groupMenuOperations } from '../src/index.js';
 
@@ -615,6 +616,31 @@ describe('RowMenu in a shadow tree', () => {
       act(() => root!.unmount());
       c.remove();
     }
+  });
+
+  it('... also when `onOpen` renders at once, and not when the focus goes to what is around the shadow tree (#74)', () => {
+    const panel = document.body.appendChild(document.createElement('div'));
+    panel.tabIndex = -1;
+    const at = panel.appendChild(document.createElement('div')).attachShadow({ mode: 'closed' }).appendChild(document.createElement('div'));
+    const Host = () => {
+      const [, again] = React.useState(0);
+      return h(RowMenu, { children: () => h('input', { autoFocus: true }), container: at, onOpen: () => flushSync(() => again(1)) });
+    };
+    const c = mount(h(Host));
+    const button = c.querySelector('[data-role=more]') as HTMLElement;
+    button.focus();
+    const seen: Element[] = [];
+    const trap = (e: FocusEvent) => { seen.push(e.target as Element); };
+    document.addEventListener('focusout', trap);
+    click(button);
+    expect(at.querySelector('input')).not.toBeNull();
+    expect(seen.includes(button)).toBe(false);
+    act(() => button.focus());
+    act(() => panel.focus());
+    document.removeEventListener('focusout', trap);
+    expect(seen.includes(button)).toBe(true);
+    act(() => root!.unmount());
+    c.remove();
   });
 
   it('closes once the page removes what its button is in, with no render after it (#74)', async () => {
