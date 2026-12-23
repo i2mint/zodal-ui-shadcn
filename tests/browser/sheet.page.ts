@@ -1,7 +1,7 @@
-/** The page of sheet.browser.mjs: a long page with a Sheet over it, whose kind `window.open_(kind)` says (words of it: bottom, side, long, drags, frame). */
+/** The page of sheet.browser.mjs: a long page with a Sheet over it, whose kind `window.open_(kind)` says (words of it: bottom, side, long, drags, frame, keys). */
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import { Sheet } from '../../src/index.js';
+import { MenuItem, RowMenu, Sheet } from '../../src/index.js';
 
 const h = React.createElement;
 const lines = (n: number, of: string) => Array.from({ length: n }, (_, i) => h('p', { key: i, style: { margin: 0, height: 40 } }, `${of} ${i}`));
@@ -17,6 +17,10 @@ function Page() {
     h('iframe', { ref: frame, style: { position: 'fixed', inset: 0, width: '100%', height: '100%', border: 0, display: kind.includes('frame') ? 'block' : 'none' } }),
     h(Sheet, { open: kind !== '', container: kind.includes('frame') ? frame.current!.contentDocument!.body : undefined, title: 'Filters', placement: kind.startsWith('side') ? 'side' : 'bottom', onClose: () => setKind('') },
       h('input', { type: 'range', id: 'range', min: 0, max: 100, defaultValue: 50, style: { width: 200 } }),
+      kind.includes('keys') ? [
+        h(RowMenu, { key: 'm', label: 'More', children: (close: () => void) => h(MenuItem, { onSelect: close }, 'One') }),
+        ...['a', 'b'].map((value) => h('input', { key: value, type: 'radio', name: 'r', id: value, value, defaultChecked: value === 'a' })),
+      ] : null,
       kind.includes('drags') ? [
         h('p', { key: 'x', id: 'panx', style: { ...box, touchAction: 'pan-x' } }, 'its own drag'),
         h('p', { key: 'o', id: 'own', ref: own, style: box }, 'refuses the move'),

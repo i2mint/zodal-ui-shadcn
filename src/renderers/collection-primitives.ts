@@ -14,6 +14,7 @@ import { createPortal } from 'react-dom';
 import { usePress, PressIndicator, PRESS_CLASS } from '../press.js';
 import { useTap, ConfirmButton } from './confirm-button.js';
 import { RowMenu, type RowMenuProps } from './row-menu.js';
+import { focusedElement, keepFocus, wrapFocus } from './sheet-focus.js';
 import { holdPage, listenToTouch } from './sheet-touch.js';
 
 export { SWIPE_CLOSE_PX } from './sheet-touch.js';
@@ -258,7 +259,8 @@ function useNarrow(): boolean {
  * A bottom sheet on narrow widths and a side panel on wide ones. Title and grabber; closes on a
  * scrim tap, a downward swipe from the panel's top (it follows the finger), or Escape; scrolls
  * inside itself; mounted in a portal so it renders above sticky bars. The page behind does not
- * scroll while it is open. Put the generated filter config inside it.
+ * scroll while it is open. It takes the focus when it opens (a child with `autoFocus` keeps it), Tab
+ * stays inside, and the focus goes back to what opened it. Put the generated filter config inside it.
  */
 export function Sheet({ open, onClose, title, children, placement = 'auto', container }: SheetProps) {
   const narrow = useNarrow();
@@ -268,6 +270,9 @@ export function Sheet({ open, onClose, title, children, placement = 'auto', cont
   const grabberRef = React.useRef<HTMLDivElement>(null);
   const close = React.useRef(onClose);
   const titleId = React.useId();
+  // Read while rendering: a child with `autoFocus` has the focus before any effect runs.
+  const opener = React.useMemo(() => (open ? focusedElement() : null), [open]);
+  React.useEffect(() => (open && panelRef.current ? keepFocus(panelRef.current, opener) : undefined), [open, opener, container]);
   React.useEffect(() => {
     if (!open) return;
     const on = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
@@ -283,8 +288,8 @@ export function Sheet({ open, onClose, title, children, placement = 'auto', cont
   }, [open, bottom, container]);
   if (!open || typeof document === 'undefined') return null;
   const panel = h('div', {
-    ref: panelRef, role: 'dialog', 'aria-modal': true, 'aria-labelledby': titleId, 'data-zodal-sheet': bottom ? 'bottom' : 'side',
-    className: `absolute flex flex-col bg-background text-foreground shadow-lg ${bottom ? 'inset-x-0 bottom-0 max-h-[85vh] rounded-t-xl border-t' : 'inset-y-0 right-0 w-96 max-w-full border-l'}`,
+    ref: panelRef, role: 'dialog', tabIndex: -1, 'aria-modal': true, 'aria-labelledby': titleId, 'data-zodal-sheet': bottom ? 'bottom' : 'side',
+    className: `absolute flex flex-col bg-background text-foreground shadow-lg outline-none ${bottom ? 'inset-x-0 bottom-0 max-h-[85vh] rounded-t-xl border-t' : 'inset-y-0 right-0 w-96 max-w-full border-l'}`,
   },
     h('div', { ref: headRef },
       bottom ? h('div', { ref: grabberRef, 'data-role': 'grabber', className: 'flex touch-none justify-center py-2' }, h('span', { className: 'h-1 w-10 rounded-full bg-muted' })) : null,
@@ -292,9 +297,11 @@ export function Sheet({ open, onClose, title, children, placement = 'auto', cont
         h('h2', { id: titleId, className: 'text-base font-medium' }, title),
         h(IconButton, { label: 'Close', icon: '✕', role: 'close', onPress: onClose }))),
     h('div', { 'data-role': 'body', className: 'overflow-y-auto px-4 pb-4' }, children));
+  /** Where Tab leaves the panel: it goes on at the other end. */
+  const guard = (to: 'first' | 'last') => h('span', { tabIndex: 0, 'data-role': 'focus-guard', className: 'pointer-events-none fixed outline-none', onFocus: () => { if (panelRef.current) wrapFocus(panelRef.current, to); } });
   return createPortal(
     h('div', { ref: rootRef, className: 'fixed inset-0 z-50', 'data-zodal-sheet-root': '' },
       h('div', { 'data-role': 'scrim', className: 'absolute inset-0 bg-foreground/40', onClick: onClose }),
-      panel),
+      guard('last'), panel, guard('first')),
     container ?? document.body);
 }

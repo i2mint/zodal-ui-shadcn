@@ -174,6 +174,32 @@ try {
 
   await drag(200, 600, -200);
   check((await scrollY()) > at, 'the page scrolls again after it closes');
+
+  // The keyboard (#79): real Tab presses, with something to focus before and after the sheet's place in the page.
+  await page.evaluate(() => {
+    for (const [id, where] of [['before', 'prepend'], ['after', 'append']]) document.body[where](Object.assign(document.createElement('button'), { id, textContent: id }));
+    document.getElementById('before').focus({ preventScroll: true });
+  });
+  const focused = () => page.evaluate(() => { const el = document.activeElement; return el.id || el.getAttribute('aria-label') || el.getAttribute('role') || el.tagName; });
+  const press = async (key, times) => {
+    const seen = [];
+    for (let i = 0; i < times; i++) { await page.keyboard.press(key); seen.push(await focused()); }
+    return seen.join(' ');
+  };
+  await open('bottom keys');
+  check((await focused()) === 'dialog', `the focus goes into the sheet (${await focused()})`);
+  const forth = await press('Tab', 5);
+  check(forth === 'Close range More a Close', `Tab goes round in it (${forth})`);
+  const back = await press('Shift+Tab', 4);
+  check(/^[ab] More range Close$/.test(back), `Shift+Tab too (${back})`);
+  await press('Tab', 2);
+  await page.keyboard.press('Enter');
+  await page.getByRole('menuitem').waitFor();
+  check((await page.evaluate(() => document.activeElement.getAttribute('role'))) === 'menuitem', 'a menu opened in it has the focus for itself');
+  await page.keyboard.press('Escape');
+  check((await focused()) === 'More' && (await isOpen()), `and gives it back (${await focused()})`);
+  await close();
+  check((await focused()) === 'before', `closed, the focus is back on what opened it (${await focused()})`);
 } finally {
   await browser?.close();
   rmSync(out, { recursive: true, force: true });
