@@ -39,15 +39,18 @@ export function holdPage(doc: Document): () => void {
 function hold(doc: Document): () => void {
   const view = doc.defaultView;
   const el = viewportElement(doc);
-  // The sides too: `overflow` reads empty when only one of them is set.
-  const own = ['overflow', 'overflow-x', 'overflow-y', 'padding-right'].map((name) => [name, el.style.getPropertyValue(name), el.style.getPropertyPriority(name)] as const);
   // Where the scrollbar takes room, the page would move sideways as it goes.
   const bar = view ? view.innerWidth - doc.documentElement.clientWidth : 0;
+  const changed = ['overflow', ...(bar > 0 ? ['padding-right'] : [])];
+  // The sides too: `overflow` reads empty when only one of them is set, and they do when it was set with a `var()`.
+  const own = ['overflow', 'overflow-x', 'overflow-y', ...(bar > 0 ? ['padding', 'padding-right'] : [])]
+    .map((name) => [name, el.style.getPropertyValue(name), el.style.getPropertyPriority(name)] as const)
+    .filter(([, value]) => value !== '');
   if (bar > 0) el.style.paddingRight = `${(parseFloat(getComputedStyle(el).paddingRight) || 0) + bar}px`;
   el.style.overflow = 'hidden';
   return () => {
-    el.style.removeProperty('overflow');
-    for (const [name, value, priority] of own) el.style.setProperty(name, value, priority); // an empty one removes it
+    for (const name of changed) el.style.removeProperty(name);
+    for (const [name, value, priority] of own) el.style.setProperty(name, value, priority);
   };
 }
 
@@ -64,7 +67,8 @@ function scrolls(el: Element, dx: number, dy: number): boolean {
 
 /** Whether a finger on `el` moves something of its own: a slider, the text of a field sideways, or what leaves the browser no pan that way (`touch-action`). */
 function takesTouch(el: Element, isDown: boolean): boolean {
-  if (el.matches(isDown ? 'input[type="range"]' : 'input, textarea')) return true;
+  if (el.matches('input[type="range"]')) return true; // either way: to refuse its first move could stop the slider
+  if (!isDown && el.matches('input, textarea') && el.scrollWidth > el.clientWidth) return true;
   const action = getComputedStyle(el).touchAction;
   return !!action && !(isDown ? /auto|manipulation|pan-(y|up|down)/ : /auto|manipulation|pan-(x|left|right)/).test(action);
 }
@@ -78,11 +82,13 @@ export interface SheetTouch {
   panel: HTMLElement;
   /** The part of the panel that can always be pulled down (the grabber and the title); none: no swipe closes it. */
   head?: HTMLElement | null;
+  /** The part of `head` that the browser never pans from: it pulls the panel on a zoomed page too. */
+  grabber?: HTMLElement | null;
   onClose: () => void;
 }
 
 /** Listen on an open sheet; returns the function that stops it. */
-export function listenToTouch({ root, panel, head, onClose }: SheetTouch): () => void {
+export function listenToTouch({ root, panel, head, grabber, onClose }: SheetTouch): () => void {
   let start: { x: number; y: number; path: Element[] } | undefined;
   /** What the finger does, once it has moved far enough to tell. */
   let kind: 'pull' | 'scroll' | 'hold' | undefined;
@@ -95,8 +101,9 @@ export function listenToTouch({ root, panel, head, onClose }: SheetTouch): () =>
     if (start && kind === 'pull') move(0, true);
     kind = undefined;
     const [touch] = e.touches;
-    if (!touch || e.touches.length > 1 || isZoomed()) return void (start = undefined);
     const path = e.composedPath();
+    const isLeft = e.defaultPrevented || (isZoomed() && !(grabber && path.includes(grabber))); // to what refused it, or to the browser
+    if (!touch || e.touches.length > 1 || isLeft) return void (start = undefined);
     const until = path.indexOf(root);
     start = { x: touch.clientX, y: touch.clientY, path: path.slice(0, until < 0 ? 0 : until).filter((x): x is Element => (x as Node).nodeType === 1) }; // not `instanceof`, which fails in an iframe
   };

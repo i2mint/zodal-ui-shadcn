@@ -11,6 +11,7 @@ function Page() {
   (window as any).open_ = setKind;
   const frame = React.useRef<HTMLIFrameElement>(null);
   const own = React.useCallback((el: HTMLElement | null) => el?.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false }), []);
+  const start = React.useCallback((el: HTMLElement | null) => el?.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false }), []);
   const box = { height: 60, margin: 0 };
   return h('div', null, lines(100, 'row'),
     h('iframe', { ref: frame, style: { position: 'fixed', inset: 0, width: '100%', height: '100%', border: 0, display: kind.includes('frame') ? 'block' : 'none' } }),
@@ -19,6 +20,7 @@ function Page() {
       kind.includes('drags') ? [
         h('p', { key: 'x', id: 'panx', style: { ...box, touchAction: 'pan-x' } }, 'its own drag'),
         h('p', { key: 'o', id: 'own', ref: own, style: box }, 'refuses the move'),
+        h('p', { key: 's', id: 'start', ref: start, style: box }, 'refuses the start'),
         h('input', { key: 't', id: 'text', defaultValue: 'a long text '.repeat(20), style: { width: 200 } }),
       ] : null,
       lines(kind.endsWith('long') ? 60 : 3, 'line')));

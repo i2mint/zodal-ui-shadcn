@@ -265,6 +265,7 @@ export function Sheet({ open, onClose, title, children, placement = 'auto', cont
   const rootRef = React.useRef<HTMLDivElement>(null);
   const panelRef = React.useRef<HTMLDivElement>(null);
   const headRef = React.useRef<HTMLDivElement>(null);
+  const grabberRef = React.useRef<HTMLDivElement>(null);
   const close = React.useRef(onClose);
   const titleId = React.useId();
   React.useEffect(() => {
@@ -278,19 +279,19 @@ export function Sheet({ open, onClose, title, children, placement = 'auto', cont
   React.useEffect(() => (open && rootRef.current ? holdPage(rootRef.current.ownerDocument) : undefined), [open]);
   React.useEffect(() => {
     if (!open || !rootRef.current || !panelRef.current) return;
-    return listenToTouch({ root: rootRef.current, panel: panelRef.current, head: bottom ? headRef.current : null, onClose: () => close.current() });
+    return listenToTouch({ root: rootRef.current, panel: panelRef.current, head: bottom ? headRef.current : null, grabber: grabberRef.current, onClose: () => close.current() });
   }, [open, bottom, container]);
   if (!open || typeof document === 'undefined') return null;
   const panel = h('div', {
     ref: panelRef, role: 'dialog', 'aria-modal': true, 'aria-labelledby': titleId, 'data-zodal-sheet': bottom ? 'bottom' : 'side',
     className: `absolute flex flex-col bg-background text-foreground shadow-lg ${bottom ? 'inset-x-0 bottom-0 max-h-[85vh] rounded-t-xl border-t' : 'inset-y-0 right-0 w-96 max-w-full border-l'}`,
   },
-    h('div', { ref: headRef, className: bottom ? 'touch-none' : undefined },
-      bottom ? h('div', { 'data-role': 'grabber', className: 'flex justify-center py-2' }, h('span', { className: 'h-1 w-10 rounded-full bg-muted' })) : null,
+    h('div', { ref: headRef },
+      bottom ? h('div', { ref: grabberRef, 'data-role': 'grabber', className: 'flex touch-none justify-center py-2' }, h('span', { className: 'h-1 w-10 rounded-full bg-muted' })) : null,
       h('div', { className: 'flex items-center justify-between px-4 py-2' },
         h('h2', { id: titleId, className: 'text-base font-medium' }, title),
         h(IconButton, { label: 'Close', icon: '✕', role: 'close', onPress: onClose }))),
-    h('div', { 'data-role': 'body', className: 'overflow-y-auto overscroll-contain px-4 pb-4' }, children));
+    h('div', { 'data-role': 'body', className: 'overflow-y-auto px-4 pb-4' }, children));
   return createPortal(
     h('div', { ref: rootRef, className: 'fixed inset-0 z-50', 'data-zodal-sheet-root': '' },
       h('div', { 'data-role': 'scrim', className: 'absolute inset-0 bg-foreground/40', onClick: onClose }),

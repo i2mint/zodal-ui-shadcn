@@ -109,7 +109,7 @@ try {
   await close();
 
   await open('bottom drags');
-  for (const id of ['panx', 'own']) {
+  for (const id of ['panx', 'own', 'start']) {
     const box = await page.locator(`#${id}`).boundingBox();
     await drag(box.x + 100, box.y + 10, 120);
     check(await isOpen(), `what has a drag of its own keeps it, and the sheet stays (${id})`);
@@ -124,7 +124,11 @@ try {
   await close();
   check((await scrollY()) === 0, `where the host scrolled to while it was open stays (${await scrollY()})`);
   check((await page.evaluate(() => { const { style } = document.documentElement; return style.getPropertyValue('overflow-y') + style.getPropertyPriority('overflow-y') + style.getPropertyValue('overflow-x'); })) === 'scrollimportant', "the host's own styles come back");
-  await page.evaluate((y) => { document.documentElement.style.removeProperty('overflow-y'); window.scrollTo(0, y); }, at);
+  await page.evaluate(() => { document.documentElement.style.cssText = '--o: auto; --p: 3px; overflow: var(--o); padding: var(--p)'; });
+  await open('bottom');
+  await close();
+  check((await page.evaluate(() => { const { style } = document.documentElement; return `${style.overflow} ${style.padding}`; })) === 'var(--o) var(--p)', 'also those that hold a variable');
+  await page.evaluate((y) => { document.documentElement.style.cssText = ''; window.scrollTo(0, y); }, at);
 
   await page.evaluate((k) => {
     const doc = document.querySelector('iframe').contentDocument;
@@ -141,8 +145,24 @@ try {
   await open('bottom');
   await cdp.send('Emulation.setPageScaleFactor', { pageScaleFactor: 2 });
   await drag(100, 300, -200);
-  const panned = await page.evaluate(() => Math.round(window.visualViewport.offsetTop));
+  const seen = () => page.evaluate(() => { const { offsetTop: y, offsetLeft: x } = window.visualViewport; return { x: Math.round(x), y: Math.round(y) }; });
+  const panned = (await seen()).y;
   check(panned > 20 && (await isOpen()), `zoomed in, a finger moves what is seen (${panned})`);
+  // Points on the panel, in what is seen: twice their distance from its corner.
+  const onScreen = async (selector) => {
+    const [box, view] = [await page.locator(selector).evaluate((el) => { const { left, top, height } = el.getBoundingClientRect(); return { x: left + 60, y: top + height / 2 }; }), await seen()];
+    return [(box.x - view.x) * 2, (box.y - view.y) * 2];
+  };
+  await drag(100, 600, -500); // to the panel
+  for (const [what, selector] of [['title', '[role=dialog] h2'], ['content', '[data-role=body] p']]) {
+    const [before, [x, y]] = [await seen(), await onScreen(selector)];
+    await drag(x, y, 0, undefined, before.x > 40 ? 90 : -90);
+    const after = await seen();
+    check(Math.abs(after.x - before.x) > 20 && (await isOpen()), `also from the ${what}, sideways (${before.x} to ${after.x})`);
+  }
+  const [gx, gy] = await onScreen('[data-role=grabber]');
+  await drag(gx, gy, 180);
+  check(!(await isOpen()), 'and a swipe down on the grabber closes it');
   await cdp.send('Emulation.setPageScaleFactor', { pageScaleFactor: 1 });
   await close();
 
