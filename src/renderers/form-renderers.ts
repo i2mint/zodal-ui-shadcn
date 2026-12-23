@@ -170,7 +170,8 @@ function NumberInput({ field, config, error, idPrefix }: FormFieldProps) {
       id: fid,
       type: 'number',
       value: field.value ?? '',
-      onChange: (e: any) => field.onChange(Number(e.target.value)),
+      // Empty too while it holds no number yet (`-`): no value, where `Number('')` would be 0.
+      onChange: (e: any) => field.onChange(e.target.value === '' ? undefined : Number(e.target.value)),
       required: config.required,
       disabled: config.disabled,
       ...errorAria(fid, error),
@@ -235,7 +236,7 @@ function DateInput({ field, config, error, idPrefix }: FormFieldProps) {
       id: fid,
       type: 'date',
       value: dateValue,
-      onChange: (e: any) => field.onChange(new Date(e.target.value)),
+      onChange: (e: any) => field.onChange(e.target.value === '' ? undefined : new Date(e.target.value)),
       required: config.required,
       disabled: config.disabled,
       ...errorAria(fid, error),
