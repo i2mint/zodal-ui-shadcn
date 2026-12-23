@@ -34,7 +34,7 @@ try {
   await page.setContent(`<!doctype html><html><head><meta name="viewport" content="width=device-width"><style>${css}</style></head><body><div id="root"></div></body></html>`);
   await page.addScriptTag({ content: readFileSync(join(out, 'page.global.js'), 'utf8') });
   const cdp = await context.newCDPSession(page);
-  const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+  const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' || type === 'touchCancel' ? [] : [{ x, y }] });
   /** A finger from one point by `dy`, in steps; `during` runs before it is lifted. */
   const drag = async (x, y, dy, during, dx = 0) => {
     await touch('touchStart', x, y);
@@ -148,24 +148,27 @@ try {
   const seen = () => page.evaluate(() => { const { offsetTop: y, offsetLeft: x } = window.visualViewport; return { x: Math.round(x), y: Math.round(y) }; });
   const panned = (await seen()).y;
   check(panned > 20 && (await isOpen()), `zoomed in, a finger moves what is seen (${panned})`);
-  // Points on the panel, in what is seen: twice their distance from its corner.
-  const onScreen = async (selector) => {
-    const [box, view] = [await page.locator(selector).evaluate((el) => { const { left, top, height } = el.getBoundingClientRect(); return { x: left + 60, y: top + height / 2 }; }), await seen()];
-    return [(box.x - view.x) * 2, (box.y - view.y) * 2];
+  // Where a finger lands on an element, asked of the page: what is seen is a part of it, and larger.
+  await page.evaluate(() => document.addEventListener('touchstart', (e) => { window.touched = e.composedPath()[0]; }, { capture: true }));
+  const pointOn = async (selector) => {
+    for (let y = 6; y < 840; y += 12) {
+      await touch('touchStart', 120, y);
+      const isOn = await page.evaluate((css) => !!window.touched?.closest?.(css), selector);
+      await touch('touchCancel');
+      if (isOn) return y;
+    }
+    return undefined;
   };
-  await drag(100, 600, -500); // to the panel
-  for (const [what, selector] of [['title', '[role=dialog] h2'], ['content', '[data-role=body] p:last-child']]) {
-    const [before, [x, y]] = [await seen(), await onScreen(selector)];
-    await drag(x, y, 0, undefined, before.x > 40 ? 90 : -90);
+  for (let i = 0; i < 3 && (await pointOn('[role=dialog] .justify-between')) === undefined; i++) await drag(300, 500, -300); // to the panel
+  for (const [what, selector] of [['title row', '[role=dialog] .justify-between'], ['content', '[data-role=body] p']]) {
+    const [before, y] = [await seen(), await pointOn(selector)];
+    await drag(120, y ?? 0, 0, undefined, before.x > 40 ? 90 : -90);
     const after = await seen();
-    check(Math.abs(after.x - before.x) > 20 && (await isOpen()), `also from the ${what}, sideways (${before.x} to ${after.x})`);
+    check(y !== undefined && Math.abs(after.x - before.x) > 20 && (await isOpen()), `also from the ${what}, sideways (at ${y}: ${before.x} to ${after.x})`);
   }
-  const [, hiddenBy] = await onScreen('[data-role=grabber]');
-  if (hiddenBy < 60) await drag(300, 400, Math.min(300, 100 - hiddenBy)); // bring it into what is seen
-  const [gx, gy] = await onScreen('[data-role=grabber]');
-  await page.evaluate(() => document.addEventListener('touchstart', (e) => { window.touched = e.composedPath()[0].outerHTML.slice(0, 90); }, { capture: true, once: true }));
-  await drag(gx, gy, 180);
-  check(!(await isOpen()), `and a swipe down on the grabber closes it (from ${Math.round(gx)}, ${Math.round(gy)}, on ${await page.evaluate(() => window.touched)})`);
+  const y = await pointOn('[data-role=grabber]');
+  await drag(120, y ?? 0, 180);
+  check(y !== undefined && !(await isOpen()), `and a swipe down on the grabber closes it (at ${y})`);
   await cdp.send('Emulation.setPageScaleFactor', { pageScaleFactor: 1 });
   await close();
 
