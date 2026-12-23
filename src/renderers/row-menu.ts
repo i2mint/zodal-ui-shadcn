@@ -167,18 +167,19 @@ function hostOf(button: HTMLElement | null): HTMLElement {
   };
   let within: HTMLElement | undefined;
   // What was put in a slot on the way up: the list goes there, not into the component's shadow tree,
-  // where the page's styles do not reach. It is inside the overlay all the same.
+  // where the button's styles do not reach. It is inside the overlay all the same. Only a node of the
+  // button's own tree counts: the host around a button has no slot to show a list put in it.
   let slotted: HTMLElement | undefined;
   for (const node of upFrom(button)) {
     if (node.nodeType !== Node.ELEMENT_NODE) continue;
     if (isOverlay(node as Element)) {
-      within = slotted ?? (node as HTMLElement);
+      // A page in fullscreen is "modal" itself: its place is still `body`.
+      within = node === document.documentElement ? undefined : (slotted ?? (node as HTMLElement));
       break;
     }
-    if ((node as Element).assignedSlot) slotted ??= node as HTMLElement;
+    if ((node as Element).assignedSlot && node.getRootNode() === button!.getRootNode()) slotted ??= node as HTMLElement;
   }
-  // A page in fullscreen is "modal" itself: its place is still `body`.
-  return within && within !== document.documentElement ? within : document.body;
+  return within ?? document.body;
 }
 
 /** The one menu open now: opening another closes it (a keyboard can reach a second button). */

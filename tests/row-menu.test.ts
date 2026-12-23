@@ -628,4 +628,19 @@ describe('RowMenu in a shadow tree', () => {
     document.removeEventListener('keydown', listen, true);
     expect([seen, document.activeElement]).toEqual([[], button]);
   });
+
+  it('does not mount the list in a web component around the button that has no slot for it', () => {
+    const outer = document.body.appendChild(document.createElement('div'));
+    const shadow = outer.attachShadow({ mode: 'open' });
+    const dialog = shadow.appendChild(document.createElement('dialog'));
+    dialog.setAttribute('open', '');
+    dialog.appendChild(document.createElement('slot'));
+    const row = outer.appendChild(document.createElement('div'));
+    const at = row.attachShadow({ mode: 'open' }).appendChild(document.createElement('div'));
+    const r = createRoot(at);
+    act(() => r.render(h(RowMenu, { operations: ops, onRun: () => {} })));
+    click(at.querySelector('[data-role=more]'));
+    expect(dialog.querySelector('[role=menu]')).not.toBeNull();
+    act(() => r.unmount());
+  });
 });
