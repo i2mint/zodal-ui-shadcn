@@ -57,21 +57,22 @@ export function keepFocus(panel: HTMLElement, opener: HTMLElement | null): () =>
     const el = node as Element;
     return !!el.matches?.(ABOVE) && !el.contains(root) && !(opener && el.contains(opener));
   });
+  // Heard on the panel: in a shadow tree, a move from one of its controls to another does not leave that tree.
+  const onInside = () => { last = activeIn(panel) ?? panel; };
   const onFocus = (e: FocusEvent) => {
-    if (isInside()) {
-      const active = activeIn(panel)!;
-      if (panel.contains(active)) last = active;
-    } else if (isTab && !isMoving && !isAbove(e)) moveTo(last.isConnected ? last : panel);
+    if (isTab && !isMoving && !isInside() && !isAbove(e)) moveTo(last.isConnected ? last : panel);
   };
   doc.addEventListener('keydown', onKey, true);
   doc.addEventListener('pointerdown', onPress, true);
   doc.addEventListener('focusin', onFocus);
+  panel.addEventListener('focusin', onInside);
   if (isInside()) last = activeIn(panel)!;
   else moveTo(panel);
   return () => {
     doc.removeEventListener('keydown', onKey, true);
     doc.removeEventListener('pointerdown', onPress, true);
     doc.removeEventListener('focusin', onFocus);
+    panel.removeEventListener('focusin', onInside);
     if (panel.isConnected) return; // still open: only the effect runs again
     const active = document.activeElement;
     if ((!active || active === document.body) && opener?.isConnected) opener.focus({ preventScroll: true });
