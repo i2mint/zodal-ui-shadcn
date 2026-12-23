@@ -20,7 +20,7 @@ function viewportElement(doc: Document): HTMLElement {
 /** The pages held now, by how many sheets hold each: two may be open at once. */
 const held = new WeakMap<Document, { count: number; release: () => void }>();
 
-/** Keep the page from scrolling until the function returned is called; then it is where it was. */
+/** Keep a finger or a wheel from scrolling the page until the function returned is called. What the host scrolls meanwhile stays. */
 export function holdPage(doc: Document): () => void {
   const before = held.get(doc);
   if (before) before.count++;
@@ -39,15 +39,15 @@ export function holdPage(doc: Document): () => void {
 function hold(doc: Document): () => void {
   const view = doc.defaultView;
   const el = viewportElement(doc);
-  const { overflow, paddingRight } = el.style;
-  const [left, top] = [view?.scrollX ?? 0, view?.scrollY ?? 0];
+  // Each by itself: `overflow` reads empty when only one side is set.
+  const own = ['overflow-x', 'overflow-y', 'padding-right'].map((name) => [name, el.style.getPropertyValue(name), el.style.getPropertyPriority(name)] as const);
   // Where the scrollbar takes room, the page would move sideways as it goes.
   const bar = view ? view.innerWidth - doc.documentElement.clientWidth : 0;
   if (bar > 0) el.style.paddingRight = `${(parseFloat(getComputedStyle(el).paddingRight) || 0) + bar}px`;
   el.style.overflow = 'hidden';
   return () => {
-    Object.assign(el.style, { overflow, paddingRight });
-    if (view && (view.scrollX !== left || view.scrollY !== top)) view.scrollTo({ left, top, behavior: 'instant' });
+    el.style.removeProperty('overflow');
+    for (const [name, value, priority] of own) el.style.setProperty(name, value, priority); // an empty one removes it
   };
 }
 
@@ -62,8 +62,15 @@ function scrolls(el: Element, dx: number, dy: number): boolean {
   return isDown ? (delta > 0 ? at > 0 : at < most - 1) : true;
 }
 
-/** Whether a finger on `el` moves something of its own: a slider, or what says so (`touch-action: none`). */
-const takesTouch = (el: Element): boolean => el.matches('input[type="range"]') || getComputedStyle(el).touchAction === 'none';
+/** Whether a finger on `el` moves something of its own: a slider, the text of a field sideways, or what leaves the browser no pan that way (`touch-action`). */
+function takesTouch(el: Element, isDown: boolean): boolean {
+  if (el.matches(isDown ? 'input[type="range"]' : 'input, textarea')) return true;
+  const action = getComputedStyle(el).touchAction;
+  return !!action && !(isDown ? /auto|manipulation|pan-(y|up|down)/ : /auto|manipulation|pan-(x|left|right)/).test(action);
+}
+
+/** On a page that is zoomed in, a finger moves the part that is seen, sheet and all: it is left alone. */
+const isZoomed = (): boolean => (window.visualViewport?.scale ?? 1) > 1.01;
 
 export interface SheetTouch {
   /** The scrim and the panel together: a finger on either leaves the page alone. */
@@ -88,22 +95,26 @@ export function listenToTouch({ root, panel, head, onClose }: SheetTouch): () =>
     if (start && kind === 'pull') move(0, true);
     kind = undefined;
     const [touch] = e.touches;
-    if (!touch || e.touches.length > 1) return void (start = undefined);
+    if (!touch || e.touches.length > 1 || isZoomed()) return void (start = undefined);
     const path = e.composedPath();
     const until = path.indexOf(root);
-    start = { x: touch.clientX, y: touch.clientY, path: path.slice(0, until < 0 ? 0 : until).filter((x): x is Element => x instanceof Element) };
+    start = { x: touch.clientX, y: touch.clientY, path: path.slice(0, until < 0 ? 0 : until).filter((x): x is Element => (x as Node).nodeType === 1) }; // not `instanceof`, which fails in an iframe
   };
   const kindOf = (dx: number, dy: number): typeof kind => {
     const { path } = start!;
     const isHead = !!head && path.includes(head);
     // What takes the finger itself comes first; the grabber is one only so that the browser leaves it to us.
-    if (!isHead && path.some(takesTouch)) return 'scroll';
+    if (!isHead && path.some((el) => takesTouch(el, Math.abs(dy) >= Math.abs(dx)))) return 'scroll';
     if (path.some((el) => el !== panel && scrolls(el, dx, dy))) return 'scroll';
     return head && dy > Math.abs(dx) && path.includes(panel) ? 'pull' : 'hold';
   };
   const onMove = (e: TouchEvent) => {
     const [touch] = e.touches;
     if (!start || !touch || e.touches.length > 1) return; // two fingers zoom
+    if (e.defaultPrevented) { // something in the sheet has taken the finger
+      if (kind === 'pull') move(0, true);
+      kind = 'scroll';
+    }
     const [dx, dy] = [touch.clientX - start.x, touch.clientY - start.y];
     if (!kind && Math.hypot(dx, dy) >= SLOP_PX) kind = kindOf(dx, dy);
     // Before the direction is known too: a browser that is let go on takes the rest of the gesture for the page.
@@ -129,5 +140,6 @@ export function listenToTouch({ root, panel, head, onClose }: SheetTouch): () =>
     root.removeEventListener('touchmove', onMove);
     root.removeEventListener('touchend', onEnd);
     root.removeEventListener('touchcancel', onEnd);
+    Object.assign(panel.style, { transform: '', transition: '' }); // turned to a side panel while pulled
   };
 }

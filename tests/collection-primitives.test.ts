@@ -132,6 +132,37 @@ describe('Sheet', () => {
     expect(html.style.overflow).toBe('clip');
     html.style.overflow = '';
   });
+  it('refuses the move of a finger that would scroll the page, and follows one that pulls it down (#75)', () => {
+    let closed = 0;
+    const sheet = (placement: 'bottom' | 'side') => h(Sheet, { open: true, title: 'T', placement, onClose: () => { closed++; } }, h('p', null, 'text'), h('b', { style: { touchAction: 'pan-x' } }));
+    mount(sheet('bottom'));
+    const at = (selector: string) => document.body.querySelector(selector)!;
+    const panel = at('[role=dialog]') as HTMLElement;
+    const send = (target: Element, type: string, x: number, y: number) => {
+      const e = Object.assign(new Event(type, { bubbles: true, cancelable: true }), { touches: type === 'touchend' ? [] : [{ clientX: x, clientY: y }], changedTouches: [{ clientX: x, clientY: y }] });
+      act(() => { target.dispatchEvent(e); });
+      return e.defaultPrevented;
+    };
+    const drag = (target: Element, dy: number, end = 'touchend') => {
+      send(target, 'touchstart', 0, 100);
+      const isRefused = send(target, 'touchmove', 0, 100 + dy);
+      const shift = panel.style.transform;
+      send(target, end, 0, 100 + dy);
+      return [isRefused, shift, closed];
+    };
+    expect(drag(at('[data-role=scrim]'), -50)).toEqual([true, '', 0]);
+    expect(drag(at('p'), 40)).toEqual([true, 'translateY(40px)', 0]);
+    expect(drag(at('b'), 90)).toEqual([false, '', 0]); // it has a drag of its own
+    expect(drag(at('p'), 90, 'touchcancel')).toEqual([true, 'translateY(90px)', 0]);
+    expect(panel.style.transform).toBe('');
+    send(at('p'), 'touchstart', 0, 100);
+    send(at('p'), 'touchmove', 0, 150);
+    act(() => root!.render(sheet('side'))); // the phone is turned
+    expect(panel.style.transform).toBe('');
+    expect(drag(at('p'), 90)).toEqual([true, '', 0]);
+    act(() => root!.render(sheet('bottom')));
+    expect(drag(at('p'), 90)).toEqual([true, 'translateY(90px)', 1]);
+  });
   it('renders nothing when closed; side panel when placement is side', () => {
     mount(h(Sheet, { open: false, title: 'T', onClose: () => {} }));
     expect(document.body.querySelector('[role=dialog]')).toBeNull();

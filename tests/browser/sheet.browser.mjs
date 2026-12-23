@@ -107,6 +107,45 @@ try {
   await drag(range.x + range.width / 2, range.y + range.height / 2, 5, undefined, 60);
   check(Number(await page.locator('#range').inputValue()) > 60, `a slider in it still moves (${await page.locator('#range').inputValue()})`);
   await close();
+
+  await open('bottom drags');
+  for (const id of ['panx', 'own']) {
+    const box = await page.locator(`#${id}`).boundingBox();
+    await drag(box.x + 100, box.y + 10, 120);
+    check(await isOpen(), `what has a drag of its own keeps it, and the sheet stays (${id})`);
+  }
+  const field = await page.locator('#text').boundingBox();
+  await drag(field.x + 150, field.y + 5, 0, undefined, -120);
+  check((await page.locator('#text').evaluate((el) => el.scrollLeft)) > 50, 'a long text in a field moves sideways');
+  await close();
+  await page.evaluate(() => { document.documentElement.style.setProperty('overflow-y', 'scroll', 'important'); });
+  await open('bottom');
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await close();
+  check((await scrollY()) === 0, `where the host scrolled to while it was open stays (${await scrollY()})`);
+  check((await page.evaluate(() => { const { style } = document.documentElement; return style.getPropertyValue('overflow-y') + style.getPropertyPriority('overflow-y') + style.getPropertyValue('overflow-x'); })) === 'scrollimportant', "the host's own styles come back");
+  await page.evaluate((y) => { document.documentElement.style.removeProperty('overflow-y'); window.scrollTo(0, y); }, at);
+
+  await page.evaluate((k) => {
+    const doc = document.querySelector('iframe').contentDocument;
+    doc.head.innerHTML = document.head.innerHTML;
+    window.open_(k);
+  }, 'bottom frame long');
+  const inFrame = page.frameLocator('iframe').getByRole('dialog');
+  await inFrame.waitFor();
+  await drag(195, 700, -200);
+  const scrolled = await inFrame.locator('[data-role=body]').evaluate((el) => el.scrollTop);
+  check(scrolled > 50, `in an iframe its content scrolls too (${scrolled})`);
+  await page.evaluate(() => window.open_(''));
+
+  await open('bottom long');
+  await cdp.send('Emulation.setPageScaleFactor', { pageScaleFactor: 2 });
+  await drag(100, 300, -200);
+  const panned = await page.evaluate(() => [Math.round(window.visualViewport.offsetTop), document.querySelector('[data-role=body]').scrollTop]);
+  check(panned.some((n) => n > 20) && (await isOpen()), `zoomed in, a finger moves what is seen (${panned})`);
+  await cdp.send('Emulation.setPageScaleFactor', { pageScaleFactor: 1 });
+  await close();
+
   await drag(200, 600, -200);
   check((await scrollY()) > at, 'the page scrolls again after it closes');
 } finally {

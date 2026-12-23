@@ -1,4 +1,4 @@
-/** The page of sheet.browser.mjs: a long page with a Sheet over it, one kind for each `#kind` in the address. */
+/** The page of sheet.browser.mjs: a long page with a Sheet over it, whose kind `window.open_(kind)` says (words of it: bottom, side, long, drags, frame). */
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { Sheet } from '../../src/index.js';
@@ -9,9 +9,18 @@ const lines = (n: number, of: string) => Array.from({ length: n }, (_, i) => h('
 function Page() {
   const [kind, setKind] = React.useState('');
   (window as any).open_ = setKind;
+  const frame = React.useRef<HTMLIFrameElement>(null);
+  const own = React.useCallback((el: HTMLElement | null) => el?.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false }), []);
+  const box = { height: 60, margin: 0 };
   return h('div', null, lines(100, 'row'),
-    h(Sheet, { open: kind !== '', title: 'Filters', placement: kind.startsWith('side') ? 'side' : 'bottom', onClose: () => setKind('') },
+    h('iframe', { ref: frame, style: { position: 'fixed', inset: 0, width: '100%', height: '100%', border: 0, display: kind.includes('frame') ? 'block' : 'none' } }),
+    h(Sheet, { open: kind !== '', container: kind.includes('frame') ? frame.current!.contentDocument!.body : undefined, title: 'Filters', placement: kind.startsWith('side') ? 'side' : 'bottom', onClose: () => setKind('') },
       h('input', { type: 'range', id: 'range', min: 0, max: 100, defaultValue: 50, style: { width: 200 } }),
+      kind.includes('drags') ? [
+        h('p', { key: 'x', id: 'panx', style: { ...box, touchAction: 'pan-x' } }, 'its own drag'),
+        h('p', { key: 'o', id: 'own', ref: own, style: box }, 'refuses the move'),
+        h('input', { key: 't', id: 'text', defaultValue: 'a long text '.repeat(20), style: { width: 200 } }),
+      ] : null,
       lines(kind.endsWith('long') ? 60 : 3, 'line')));
 }
 createRoot(document.getElementById('root')!).render(h(Page));
