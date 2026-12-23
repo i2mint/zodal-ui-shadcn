@@ -154,7 +154,7 @@ try {
     return [(box.x - view.x) * 2, (box.y - view.y) * 2];
   };
   await drag(100, 600, -500); // to the panel
-  for (const [what, selector] of [['title', '[role=dialog] h2'], ['content', '[data-role=body] p']]) {
+  for (const [what, selector] of [['title', '[role=dialog] h2'], ['content', '[data-role=body] p:last-child']]) {
     const [before, [x, y]] = [await seen(), await onScreen(selector)];
     await drag(x, y, 0, undefined, before.x > 40 ? 90 : -90);
     const after = await seen();
