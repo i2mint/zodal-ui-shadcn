@@ -13,14 +13,14 @@ afterEach(() => {
   container?.remove();
 });
 
-function mount(zodType: string, initial: unknown) {
+function mount(zodType: string, initial: unknown, take = (next: unknown, _now: unknown): unknown => next) {
   const field = { zodType, editable: true, visible: true, title: 'N' } as unknown as ResolvedFieldAffordance;
   const Component = createShadcnRegistry().resolve(field, { mode: 'form' })!;
   const written: unknown[] = [];
   function Host() {
     const [value, setValue] = React.useState<unknown>(initial);
     return React.createElement(Component, {
-      field: { value, onChange: (v: unknown) => { written.push(v); setValue(v); } },
+      field: { value, onChange: (v: unknown) => { written.push(v); setValue((now) => take(v, now)); } },
       config: { name: 'n', label: 'N' } as any,
     });
   }
@@ -45,6 +45,19 @@ describe('an emptied field has no value', () => {
     type('-1.5');
     type('-'); // no number yet: a number input says it is empty
     expect(written).toEqual([undefined, 0, -1.5, undefined]);
+  });
+
+  it('stays empty while it is typed in, also in a host that keeps the old value for no value', () => {
+    const { input, type, written } = mount('number', 57, (next, now) => next ?? now);
+    act(() => input.focus());
+    type('');
+    expect(input.value).toBe('');
+    type('1.5');
+    expect(input.value).toBe('1.5');
+    type('');
+    act(() => input.blur());
+    expect(input.value).toBe('1.5'); // what the host has
+    expect(written).toEqual([undefined, 1.5, undefined]);
   });
 
   it('date: not an Invalid Date', () => {

@@ -164,14 +164,23 @@ function TextareaInput(props: FormFieldProps) {
 
 function NumberInput({ field, config, error, idPrefix }: FormFieldProps) {
   const fid = fieldId(config.name, idPrefix);
+  // The value the box was emptied of. A host that does not take "no value" gives it again: it must not come back
+  // under what is being typed (57 emptied, then 1.5, would read 571.5), only once the field is left.
+  const [emptiedOf, setEmptiedOf] = React.useState<{ value: unknown } | null>(null);
+  const isEmptied = emptiedOf !== null && Object.is(emptiedOf.value, field.value);
   return React.createElement('div', null,
     React.createElement('label', { htmlFor: fid }, config.label),
     React.createElement('input', {
       id: fid,
       type: 'number',
-      value: field.value ?? '',
+      value: isEmptied ? '' : field.value ?? '',
       // Empty too while it holds no number yet (`-`): no value, where `Number('')` would be 0.
-      onChange: (e: any) => field.onChange(e.target.value === '' ? undefined : Number(e.target.value)),
+      onChange: (e: any) => {
+        const isEmpty = e.target.value === '';
+        setEmptiedOf(isEmpty ? { value: field.value } : null);
+        field.onChange(isEmpty ? undefined : Number(e.target.value));
+      },
+      onBlur: () => setEmptiedOf(null),
       required: config.required,
       disabled: config.disabled,
       ...errorAria(fid, error),
