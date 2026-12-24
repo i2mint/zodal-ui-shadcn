@@ -175,11 +175,10 @@ try {
   await drag(200, 600, -200);
   check((await scrollY()) > at, 'the page scrolls again after it closes');
 
-  // The keyboard (#79): real Tab presses, with something to focus before and after the sheet's place in the page.
-  await page.evaluate(() => {
-    for (const [id, where] of [['before', 'prepend'], ['after', 'append']]) document.body[where](Object.assign(document.createElement('button'), { id, textContent: id }));
-    document.getElementById('before').focus({ preventScroll: true });
-  });
+  // The keyboard (#79): real Tab presses, with something to focus before and after the sheet in the page.
+  const putButton = (id, where) => page.evaluate(([name, how]) => document.body[how](Object.assign(document.createElement('button'), { id: name, textContent: name })), [id, where]);
+  await putButton('before', 'prepend');
+  await page.evaluate(() => document.getElementById('before').focus({ preventScroll: true }));
   const focused = () => page.evaluate(() => { const el = document.activeElement; return el.id || el.getAttribute('aria-label') || el.getAttribute('role') || el.tagName; });
   const press = async (key, times) => {
     const seen = [];
@@ -187,11 +186,12 @@ try {
     return seen.join(' ');
   };
   await open('bottom keys');
+  await putButton('after', 'append');
   check((await focused()) === 'dialog', `the focus goes into the sheet (${await focused()})`);
   const forth = await press('Tab', 5);
   check(forth === 'Close range More a Close', `Tab goes round in it (${forth})`);
   const back = await press('Shift+Tab', 4);
-  check(/^[ab] More range Close$/.test(back), `Shift+Tab too (${back})`);
+  check(back === 'a More range Close', `Shift+Tab too (${back})`);
   await press('Tab', 2);
   await page.keyboard.press('Enter');
   await page.getByRole('menuitem').waitFor();
@@ -200,6 +200,30 @@ try {
   check((await focused()) === 'More' && (await isOpen()), `and gives it back (${await focused()})`);
   await close();
   check((await focused()) === 'before', `closed, the focus is back on what opened it (${await focused()})`);
+
+  await open('bottom odd');
+  await page.evaluate(() => document.getElementById('odd').focus());
+  const odd = await press('Tab', 3);
+  check(odd === 'Close range Close', `a Tab that the browser takes to the page behind goes on in the sheet (${odd})`);
+  await page.evaluate(() => document.getElementById('before').focus());
+  const theirs = await press('Tab', 1);
+  check(theirs === 'Filter', `from where the host put the focus, Tab goes on there (${theirs})`);
+  await close();
+
+  await page.evaluate(() => window.open_('bottom frame'));
+  await inFrame.waitFor();
+  const roleInFrame = () => page.evaluate(() => document.querySelector('iframe').contentDocument.activeElement.getAttribute('role'));
+  check((await roleInFrame()) === 'dialog', `in an iframe the focus goes into it too (${await roleInFrame()})`);
+  await page.evaluate(() => window.open_(''));
+  await page.waitForTimeout(100);
+  check((await focused()) === 'Filter', `and back out of it (${await focused()})`);
+
+  await page.touchscreen.tap(200, 400); // from here on a finger is used, not the keyboard
+  await page.locator('[data-role=filter]').tap();
+  await page.getByRole('dialog').waitFor();
+  await page.touchscreen.tap(200, 20);
+  await page.getByRole('dialog').waitFor({ state: 'detached' });
+  check((await focused()) === 'Filter' && (await page.getByRole('tooltip').count()) === 0, `given back after a tap, it shows no tooltip (${await focused()})`);
 } finally {
   await browser?.close();
   rmSync(out, { recursive: true, force: true });

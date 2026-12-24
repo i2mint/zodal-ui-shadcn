@@ -42,6 +42,7 @@ import React from 'react';
 import { createPortal } from 'react-dom';
 import { usePress, PRESS_CLASS } from '../press.js';
 import { isCommandFailure } from '../action-feedback.js';
+import { activeIn, holds, isHostOf, upFrom } from './dom-trees.js';
 
 const h = React.createElement;
 
@@ -103,31 +104,9 @@ export function MenuSeparator() {
 
 type Place = { top?: number; bottom?: number; right: number; maxHeight?: number };
 
-/** The node that holds another as the page is drawn: the slot it is put in, its parent, or a shadow root's host. */
-const holderOf = (node: Node): Node | null | undefined =>
-  (node as Element).assignedSlot ?? node.parentNode ?? (node.nodeType === Node.DOCUMENT_FRAGMENT_NODE ? (node as ShadowRoot).host : null); // an `<a>` has a `host` too: a string
-
-/** A node and all that holds it. (`closest` and `contains` stop at a shadow root and do not see a slot.) */
-function* upFrom(node: Node | null | undefined): Generator<Node> {
-  for (let at = node; at; at = holderOf(at)) yield at;
-}
-
 /** The document and every shadow tree around the nodes. */
 const treesAround = (...nodes: Node[]): Set<Node> =>
   new Set([document, ...nodes.flatMap((node) => [...upFrom(node)].map((at) => at.getRootNode()))]);
-
-const holds = (around: Node, node: Node): boolean => [...upFrom(node)].includes(around);
-
-/** Whether `el` is the host of a shadow tree that `node` is in, at any depth (a closed one too). */
-const isHostOf = (el: Element, node: Node): boolean =>
-  [...upFrom(node)].some((at) => at.nodeType === Node.DOCUMENT_FRAGMENT_NODE && (at as ShadowRoot).host === el);
-
-/**
- * The focused element as `node`'s own tree sees it: in a shadow tree, `document.activeElement` is
- * only the host, and what a web component focuses inside itself is that component to the tree around it.
- */
-const activeIn = (node: Node | null): Element | null =>
-  node ? ((node.getRootNode() as Document | ShadowRoot).activeElement ?? null) : null;
 
 /** The entries a key can move to, in order. */
 const entriesOf = (menu: HTMLElement | null): HTMLElement[] =>
