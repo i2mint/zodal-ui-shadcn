@@ -297,6 +297,36 @@ describe('Sheet and the focus (#79)', () => {
     expect(active().id).toBe('opener');
   });
 
+  it.each([false, true])('goes back to what a dialog of the host gave it to, when that gave way to the sheet (autoFocus: %s)', (autoFocus) => {
+    const HostDialog = () => {
+      React.useEffect(() => {
+        const before = document.activeElement as HTMLElement;
+        at('#inDialog').focus();
+        return () => before.focus();
+      }, []);
+      return h('div', { role: 'dialog' }, h('button', { id: 'inDialog' }));
+    };
+    const both = (dialog: boolean, sheet: boolean) => h('div', null, h('button', { id: 'opener' }), dialog ? h(HostDialog) : null,
+      h(Sheet, { open: sheet, title: 'T', onClose: () => {} }, h('input', { id: 'in', autoFocus })));
+    mount(both(false, false));
+    focus('#opener');
+    act(() => root!.render(both(true, false)));
+    expect(active().id).toBe('inDialog');
+    act(() => root!.render(both(false, true)));
+    act(() => root!.render(both(false, false)));
+    expect(active().id).toBe('opener');
+  });
+
+  it('a sheet whose opener was moved into it closes', () => {
+    start();
+    const moved = (el: HTMLElement | null) => { if (el) el.append(at('#tool')); };
+    document.body.append(Object.assign(document.createElement('button'), { id: 'tool' }));
+    at('#tool').focus();
+    show(true, h('div', { ref: moved }));
+    show(false);
+    expect(active()).toBe(document.body);
+  });
+
   it('comes in at the end that the key goes to, from nowhere too', () => {
     start();
     show(true);

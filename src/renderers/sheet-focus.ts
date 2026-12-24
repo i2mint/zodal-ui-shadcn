@@ -50,9 +50,12 @@ const openers = new WeakMap<Node, HTMLElement | null>();
 /** `opener`, or when that went with the sheet it was in, what opened that one, if it is still in the page. */
 function stillThere(opener: HTMLElement | null): HTMLElement | null {
   let at: HTMLElement | null | undefined = opener;
+  const seen = new Set<Node>(); // an opener may have been moved into the very sheet it opened
   while (at && !at.isConnected) {
     const sheet: Node | undefined = [...upFrom(at)].find((node) => openers.has(node));
-    at = sheet && openers.get(sheet);
+    if (!sheet || seen.has(sheet)) return null;
+    seen.add(sheet);
+    at = openers.get(sheet);
   }
   return at ?? null;
 }
@@ -65,10 +68,13 @@ function stillThere(opener: HTMLElement | null): HTMLElement | null {
 export function keepFocus(panel: HTMLElement, opener: HTMLElement | null): () => void {
   const root: Element = panel.closest('[data-zodal-sheet-root]') ?? panel;
   const doc = panel.ownerDocument;
-  openers.set(root, opener);
+  // What opened it may have gone at once with a dialog of the host, which gave the focus back: to what has it now.
+  const now = focusedElement();
+  const back = stillThere(opener) ?? (now && !holds(root, now) ? now : openers.get(root) ?? opener);
+  openers.set(root, back);
   const isAbove = (node: Node) => {
-    const back = stillThere(opener);
-    return [...upFrom(node)].some((at) => !!(at as Element).matches?.(ABOVE) && !holds(at, root) && !(back && holds(at, back)));
+    const from = stillThere(back);
+    return [...upFrom(node)].some((at) => !!(at as Element).matches?.(ABOVE) && !holds(at, root) && !(from && holds(at, from)));
   };
   /** The end of the panel at which a Tab that is being pressed goes on. */
   let end: 'first' | 'last' | undefined;
@@ -85,6 +91,7 @@ export function keepFocus(panel: HTMLElement, opener: HTMLElement | null): () =>
     const from = e.relatedTarget as Element | null;
     const isLeaving = !from || root.contains(from) || isHostOf(from, root);
     if (!end || !isLeaving || root.contains(activeIn(panel)) || isAbove(e.composedPath()[0] as Node)) return;
+    if (doc.activeElement && isAbove(doc.activeElement)) return; // a sheet above has brought it back to itself
     const to = end;
     end = undefined; // once for a press: a focus trap around the opener may take it back, and is not fought over
     wrapFocus(panel, to);
@@ -102,6 +109,6 @@ export function keepFocus(panel: HTMLElement, opener: HTMLElement | null): () =>
     stop.abort();
     if (panel.isConnected) return; // still open: only the effect runs again
     const isLost = isFree(doc) && (isFree(document) || document.activeElement === doc.defaultView?.frameElement);
-    if (isLost) stillThere(opener)?.focus({ preventScroll: true });
+    if (isLost) stillThere(back)?.focus({ preventScroll: true });
   };
 }
