@@ -14,6 +14,7 @@ import { createPortal } from 'react-dom';
 import { usePress, PressIndicator, PRESS_CLASS } from '../press.js';
 import { useTap, ConfirmButton } from './confirm-button.js';
 import { RowMenu, type RowMenuProps } from './row-menu.js';
+import { focusedElement, keepFocus } from './sheet-focus.js';
 import { holdPage, listenToTouch } from './sheet-touch.js';
 
 export { SWIPE_CLOSE_PX } from './sheet-touch.js';
@@ -28,7 +29,7 @@ export const NARROW_MAX_PX = 640;
 export interface IconButtonProps {
   /**
    * The control's name. Required: it is the `aria-label`, the tooltip text on pointer devices
-   * (hover and focus, Escape dismisses it) and the visible text when `showLabel` is set.
+   * (hover and focus by keyboard, Escape dismisses it) and the visible text when `showLabel` is set.
    * Leaving it out is a type error, so an icon-only control cannot be created without a name.
    */
   label: string;
@@ -48,6 +49,15 @@ export interface IconButtonProps {
   role?: string;
 }
 
+/** Whether the browser shows that `el` has the focus: not after a press, nor when a script gives it back after one. */
+function isFocusShown(el: Element): boolean {
+  try {
+    return el.matches(':focus-visible');
+  } catch { // a browser that lacks the selector
+    return true;
+  }
+}
+
 /** A button drawn as an icon, always named, with a tooltip and the shared press feedback. */
 export function IconButton({ label, icon, onPress, showLabel = false, variant = 'default', disabled, shortcut, className = '', role = 'icon-button' }: IconButtonProps) {
   const { props, state } = usePress(onPress);
@@ -62,7 +72,7 @@ export function IconButton({ label, icon, onPress, showLabel = false, variant = 
       'aria-disabled': disabled || undefined, 'data-role': role, 'data-variant': variant, style: tap,
       className: `${PRESS_CLASS} inline-flex min-h-9 min-w-9 items-center justify-center gap-1 rounded-md px-2 text-sm ${tone} ${disabled ? 'opacity-50' : ''} ${className}`,
       onClick: (e: React.MouseEvent) => (disabled ? e.preventDefault() : (props as any).onClick?.(e)),
-      onFocus: () => setTip(true), onBlur: () => setTip(false),
+      onFocus: (e: React.FocusEvent) => { if (isFocusShown(e.currentTarget)) setTip(true); }, onBlur: () => setTip(false),
       onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Escape') setTip(false); },
     }, icon, showLabel ? h('span', null, label) : null, h(PressIndicator, { show: state.indicator })),
     tip && !showLabel ? h('span', { id: tipId, role: 'tooltip', 'data-role': 'tooltip', className: 'pointer-events-none absolute left-1/2 top-full z-50 mt-1 -translate-x-1/2 whitespace-nowrap rounded-md border bg-background px-2 py-1 text-xs text-foreground shadow' }, tipText) : null);
@@ -258,7 +268,11 @@ function useNarrow(): boolean {
  * A bottom sheet on narrow widths and a side panel on wide ones. Title and grabber; closes on a
  * scrim tap, a downward swipe from the panel's top (it follows the finger), or Escape; scrolls
  * inside itself; mounted in a portal so it renders above sticky bars. The page behind does not
- * scroll while it is open. Put the generated filter config inside it.
+ * scroll while it is open. It takes the focus when it opens (a child with `autoFocus` keeps it), Tab
+ * stays inside, and the focus goes back to what opened it: so open it from a press, not from the focus of a
+ * field, which would open it again. What opened it is what had the focus then: Safari does not focus a button
+ * that is pressed with a mouse, so there the button must focus itself first. A Tab that comes from the browser's
+ * own bars may go to the page behind, until it reaches the sheet. Put the generated filter config inside it.
  */
 export function Sheet({ open, onClose, title, children, placement = 'auto', container }: SheetProps) {
   const narrow = useNarrow();
@@ -268,6 +282,9 @@ export function Sheet({ open, onClose, title, children, placement = 'auto', cont
   const grabberRef = React.useRef<HTMLDivElement>(null);
   const close = React.useRef(onClose);
   const titleId = React.useId();
+  // Read while rendering: a child with `autoFocus` has the focus before any effect runs.
+  const opener = React.useMemo(() => (open ? focusedElement() : null), [open]);
+  React.useEffect(() => (open && panelRef.current ? keepFocus(panelRef.current, opener) : undefined), [open, opener, container]);
   React.useEffect(() => {
     if (!open) return;
     const on = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
@@ -283,8 +300,8 @@ export function Sheet({ open, onClose, title, children, placement = 'auto', cont
   }, [open, bottom, container]);
   if (!open || typeof document === 'undefined') return null;
   const panel = h('div', {
-    ref: panelRef, role: 'dialog', 'aria-modal': true, 'aria-labelledby': titleId, 'data-zodal-sheet': bottom ? 'bottom' : 'side',
-    className: `absolute flex flex-col bg-background text-foreground shadow-lg ${bottom ? 'inset-x-0 bottom-0 max-h-[85vh] rounded-t-xl border-t' : 'inset-y-0 right-0 w-96 max-w-full border-l'}`,
+    ref: panelRef, role: 'dialog', tabIndex: -1, 'aria-modal': true, 'aria-labelledby': titleId, 'data-zodal-sheet': bottom ? 'bottom' : 'side',
+    className: `absolute flex flex-col bg-background text-foreground shadow-lg outline-none ${bottom ? 'inset-x-0 bottom-0 max-h-[85vh] rounded-t-xl border-t' : 'inset-y-0 right-0 w-96 max-w-full border-l'}`,
   },
     h('div', { ref: headRef },
       bottom ? h('div', { ref: grabberRef, 'data-role': 'grabber', className: 'flex touch-none justify-center py-2' }, h('span', { className: 'h-1 w-10 rounded-full bg-muted' })) : null,
@@ -292,9 +309,11 @@ export function Sheet({ open, onClose, title, children, placement = 'auto', cont
         h('h2', { id: titleId, className: 'text-base font-medium' }, title),
         h(IconButton, { label: 'Close', icon: '✕', role: 'close', onPress: onClose }))),
     h('div', { 'data-role': 'body', className: 'overflow-y-auto px-4 pb-4' }, children));
+  /** On each side of the panel, a stop where `keepFocus` catches a Tab that leaves it. */
+  const guard = () => h('span', { tabIndex: 0, 'data-role': 'focus-guard', className: 'pointer-events-none fixed outline-none' });
   return createPortal(
     h('div', { ref: rootRef, className: 'fixed inset-0 z-50', 'data-zodal-sheet-root': '' },
       h('div', { 'data-role': 'scrim', className: 'absolute inset-0 bg-foreground/40', onClick: onClose }),
-      panel),
+      guard(), panel, guard()),
     container ?? document.body);
 }

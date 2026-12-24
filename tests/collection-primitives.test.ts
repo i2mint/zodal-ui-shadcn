@@ -171,6 +171,222 @@ describe('Sheet', () => {
   });
 });
 
+describe('Sheet and the focus (#79)', () => {
+  const at = (selector: string) => document.querySelector<HTMLElement>(selector)!;
+  const active = () => document.activeElement as HTMLElement;
+  const page = (open: boolean, children: React.ReactNode = h('input', { id: 'in' }), more: object = {}) => h('div', null,
+    h('button', { id: 'opener' }), h('button', { id: 'behind' }), h('div', { role: 'menu' }, h('button', { id: 'above' })),
+    h(Sheet, { open, title: 'T', placement: 'side', onClose: () => {}, ...more }, children));
+  const show = (open: boolean, ...rest: [React.ReactNode?, object?]) => act(() => root!.render(page(open, ...rest)));
+  const start = () => { mount(page(false)); at('#opener').focus(); };
+  const key = (name: string, how: object = {}, type = 'keydown') => act(() => { active().dispatchEvent(new KeyboardEvent(type, { key: name, bubbles: true, ...how })); });
+  const focus = (selector: string) => act(() => at(selector).focus());
+
+  it('goes into it, and back to what opened it', () => {
+    start();
+    show(true);
+    expect(active()).toBe(at('[role=dialog]'));
+    show(false);
+    expect(active()).toBe(at('#opener'));
+  });
+
+  it('stays with a child that takes it, also in strict mode, and then goes back too', () => {
+    start();
+    act(() => root!.render(h(React.StrictMode, null, page(false))));
+    at('#opener').focus();
+    act(() => root!.render(h(React.StrictMode, null, page(true, h('input', { id: 'in', autoFocus: true })))));
+    expect(active().id).toBe('in');
+    act(() => root!.render(h(React.StrictMode, null, page(false))));
+    expect(active().id).toBe('opener');
+  });
+
+  it('is left where the host put it when the sheet closes', () => {
+    start();
+    show(true);
+    focus('#behind');
+    show(false);
+    expect(active().id).toBe('behind');
+  });
+
+  it('goes round at both ends, past what does not take it', () => {
+    start();
+    show(true, [h('input', { id: 'in', key: 1 }), h('button', { key: 2, disabled: true }), h('div', { key: 3, tabIndex: -1 })]);
+    const [before, after] = [...document.querySelectorAll<HTMLElement>('[data-role=focus-guard]')];
+    act(() => after!.focus());
+    expect(active().getAttribute('aria-label')).toBe('Close');
+    act(() => before!.focus());
+    expect(active().id).toBe('in');
+  });
+
+  it('comes in by the near end when Tab takes it from the page to a guard', () => {
+    start();
+    show(true);
+    const [before, after] = [...document.querySelectorAll<HTMLElement>('[data-role=focus-guard]')];
+    focus('#behind');
+    act(() => before!.focus());
+    expect(active().getAttribute('aria-label')).toBe('Close');
+    focus('#behind');
+    act(() => after!.focus());
+    expect(active().id).toBe('in');
+  });
+
+  it('goes on at the chosen radio button of a group, and where a group of controls gives it on', () => {
+    start();
+    const radio = (id: string, more: object = {}) => h('input', { key: id, type: 'radio', name: 'r', id, readOnly: true, ...more });
+    const last = () => act(() => { document.querySelector<HTMLElement>('[data-role=focus-guard]')!.focus(); });
+    const toFirst = () => focus('[role=dialog] [aria-label=Close]');
+    show(true, [radio('a', { checked: true }), radio('b')]);
+    toFirst();
+    last();
+    expect(active().id).toBe('a');
+    show(true, [radio('a'), radio('b')]);
+    show(true, [h('button', { key: 1, id: 'one' }), h('div', { key: 2, tabIndex: 0, onFocus: (e: React.FocusEvent) => (e.currentTarget.firstChild as HTMLElement).focus() }, h('button', { id: 'item', tabIndex: -1 }))]);
+    toFirst();
+    last();
+    expect(active().id).toBe('item');
+  });
+
+  it('comes back when Tab takes it from the sheet to the page behind, once for a press', () => {
+    start();
+    show(true);
+    focus('#in');
+    key('Tab');
+    focus('#behind');
+    expect(active().getAttribute('aria-label')).toBe('Close');
+    focus('#behind'); // a focus trap takes it back
+    expect(active().id).toBe('behind');
+    focus('#in');
+    key('Tab', { shiftKey: true });
+    focus('#behind');
+    expect(active().id).toBe('in');
+  });
+
+  it('stays where the host put it, also after a Tab, and with Tab from there, and in what is above the sheet', () => {
+    start();
+    show(true);
+    focus('#in');
+    key('Tab');
+    key('Tab', {}, 'keyup');
+    focus('#behind');
+    expect(active().id).toBe('behind');
+    key('Tab');
+    focus('#opener');
+    expect(active().id).toBe('opener');
+    focus('#in');
+    key('Tab');
+    focus('#above');
+    expect(active().id).toBe('above');
+  });
+
+  it('is left in a sheet above that is open from the start', () => {
+    mount(h(Sheet, { open: true, title: 'A', onClose: () => {} }, h(Sheet, { open: true, title: 'B', onClose: () => {} })));
+    expect(active().querySelector('h2')!.textContent).toBe('B');
+  });
+
+  it.each([['at once', false], ['at once, to a field that takes it', true], ['later', false]])('goes back to the opener of a sheet that gave way to this one %s', (when, autoFocus) => {
+    const two = (a: boolean, b: boolean) => h(React.StrictMode, null, h('button', { id: 'opener' }),
+      h(Sheet, { open: a, title: 'A', onClose: () => {} }, h('button', { id: 'toB' })),
+      h(Sheet, { open: b, title: 'B', onClose: () => {} }, h('input', { id: 'inB', autoFocus })));
+    mount(two(false, false));
+    focus('#opener');
+    act(() => root!.render(two(true, false)));
+    focus('#toB');
+    if (when === 'later') act(() => root!.render(two(true, true)));
+    act(() => root!.render(two(false, true)));
+    act(() => root!.render(two(false, false)));
+    expect(active().id).toBe('opener');
+  });
+
+  it.each([false, true])('goes back to what a dialog of the host gave it to, when that gave way to the sheet (autoFocus: %s)', (autoFocus) => {
+    const HostDialog = () => {
+      React.useEffect(() => {
+        const before = document.activeElement as HTMLElement;
+        at('#inDialog').focus();
+        return () => before.focus();
+      }, []);
+      return h('div', { role: 'dialog' }, h('button', { id: 'inDialog' }));
+    };
+    const both = (dialog: boolean, sheet: boolean) => h('div', null, h('button', { id: 'opener' }), dialog ? h(HostDialog) : null,
+      h(Sheet, { open: sheet, title: 'T', onClose: () => {} }, h('input', { id: 'in', autoFocus })));
+    mount(both(false, false));
+    focus('#opener');
+    act(() => root!.render(both(true, false)));
+    expect(active().id).toBe('inDialog');
+    act(() => root!.render(both(false, true)));
+    act(() => root!.render(both(false, false)));
+    expect(active().id).toBe('opener');
+  });
+
+  it('a sheet whose opener was moved into it closes', () => {
+    start();
+    const moved = (el: HTMLElement | null) => { if (el) el.append(at('#tool')); };
+    document.body.append(Object.assign(document.createElement('button'), { id: 'tool' }));
+    at('#tool').focus();
+    show(true, h('div', { ref: moved }));
+    show(false);
+    expect(active()).toBe(document.body);
+  });
+
+  it('comes in at the end that the key goes to, from nowhere too', () => {
+    start();
+    show(true);
+    const [before, after] = [...document.querySelectorAll<HTMLElement>('[data-role=focus-guard]')];
+    act(() => active().blur());
+    key('Tab');
+    act(() => before!.focus());
+    expect(active().getAttribute('aria-label')).toBe('Close');
+    act(() => active().blur());
+    key('Tab', { shiftKey: true });
+    act(() => after!.focus());
+    expect(active().id).toBe('in');
+  });
+
+  it.each([['a press', () => document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }))], ['the window losing the keyboard', () => window.dispatchEvent(new Event('blur'))]])('is not brought back after %s, though the keyup of Tab was not seen', (_, happens) => {
+    start();
+    show(true);
+    focus('#in');
+    key('Tab');
+    act(() => { happens(); });
+    focus('#behind');
+    expect(active().id).toBe('behind');
+  });
+
+  it('goes back to the opener of the sheet before, when that one gave way to this', () => {
+    const two = (a: boolean, b: boolean) => h('div', null, h('button', { id: 'opener' }),
+      h(Sheet, { open: a, title: 'A', onClose: () => {} }, h('button', { id: 'toB' })), h(Sheet, { open: b, title: 'B', onClose: () => {} }));
+    mount(two(false, false));
+    focus('#opener');
+    act(() => root!.render(two(true, false)));
+    focus('#toB');
+    act(() => root!.render(two(false, true)));
+    expect(active().querySelector('h2')!.textContent).toBe('B');
+    act(() => root!.render(two(false, false)));
+    expect(active().id).toBe('opener');
+  });
+
+  it('is not fought over with a trap around the opener', () => {
+    start();
+    const trap = (e: FocusEvent) => { if ((e.target as HTMLElement).id !== 'opener') at('#opener').focus(); };
+    document.addEventListener('focusin', trap);
+    show(true);
+    key('Tab');
+    focus('#behind');
+    document.removeEventListener('focusin', trap);
+    expect(active().id).toBe('opener');
+  });
+
+  it('is kept in a sheet that is mounted in a shadow tree', () => {
+    start();
+    const host = document.body.appendChild(document.createElement('div'));
+    const container = host.attachShadow({ mode: 'closed' }).appendChild(document.createElement('div'));
+    show(true, h('input', { id: 'in' }), { container });
+    act(() => container.querySelector<HTMLElement>('#in')!.focus());
+    key('Tab', { shiftKey: true });
+    focus('#behind');
+    expect((container.getRootNode() as ShadowRoot).activeElement!.id).toBe('in');
+  });
+});
+
 describe('SelectionBar: refusal lines and confirmation (absorbed from ActionBar)', () => {
   const noun = { one: 'song', many: 'songs' };
   const bulk = [
