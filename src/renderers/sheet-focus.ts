@@ -5,7 +5,8 @@
  * The browser decides where Tab goes; what is caught is only the way out, at a guard before and after the
  * panel or on the page behind ({@link keepFocus}). So which control comes next has to be known only at the two
  * ends ({@link wrapFocus}). What the host focuses itself is meant, and so is Tab from there; a dialog or a menu
- * above the sheet keeps its own focus.
+ * above the sheet keeps its own focus. A Tab from the browser's own bars is not seen: it may go through the page
+ * behind until it comes to a guard.
  */
 import { activeIn, holds, isHostOf, upFrom } from './dom-trees.js';
 
@@ -43,21 +44,43 @@ export function wrapFocus(panel: HTMLElement, to: 'first' | 'last'): void {
 /** Whether nothing in the page has the focus. */
 const isFree = ({ activeElement, body }: Document): boolean => !activeElement || activeElement === body;
 
+/** What opened each sheet, by its root. */
+const openers = new WeakMap<Node, HTMLElement | null>();
+
+/** `opener`, or when that went with the sheet it was in, what opened that one, if it is still in the page. */
+function stillThere(opener: HTMLElement | null): HTMLElement | null {
+  let at: HTMLElement | null | undefined = opener;
+  while (at && !at.isConnected) {
+    const sheet: Node | undefined = [...upFrom(at)].find((node) => openers.has(node));
+    at = sheet && openers.get(sheet);
+  }
+  return at ?? null;
+}
+
 /**
  * Move the focus into `panel`, unless a child took it already (`autoFocus`), and bring it back when Tab
- * takes it to the page behind. The function returned gives it to `opener`, if the panel is gone and
- * nothing else took the focus.
+ * takes it to the page behind, or to the guard on either side of the panel. The function returned gives it to
+ * `opener`, if the panel is gone and nothing else took the focus.
  */
 export function keepFocus(panel: HTMLElement, opener: HTMLElement | null): () => void {
-  const root = panel.closest('[data-zodal-sheet-root]') ?? panel;
+  const root: Element = panel.closest('[data-zodal-sheet-root]') ?? panel;
   const doc = panel.ownerDocument;
-  // An opener that went as the sheet opened (a button of another sheet): the focus is where that one gave it back.
-  const back = opener?.isConnected ? opener : focusedElement();
-  const isAbove = (node: Node) => [...upFrom(node)].some((at) =>
-    !!(at as Element).matches?.(ABOVE) && !holds(at, root) && !(back && holds(at, back)));
+  openers.set(root, opener);
+  const isAbove = (node: Node) => {
+    const back = stillThere(opener);
+    return [...upFrom(node)].some((at) => !!(at as Element).matches?.(ABOVE) && !holds(at, root) && !(back && holds(at, back)));
+  };
   /** The end of the panel at which a Tab that is being pressed goes on. */
   let end: 'first' | 'last' | undefined;
   const onKey = (e: KeyboardEvent) => { end = e.type === 'keydown' && e.key === 'Tab' ? (e.shiftKey ? 'last' : 'first') : undefined; };
+  const onOther = () => { end = undefined; }; // a press, or the keyboard goes to an iframe or another window, which get the keyup
+  const onGuard = (e: Event) => {
+    const near = e.target === panel.previousElementSibling ? 'first' : e.target === panel.nextElementSibling ? 'last' : undefined;
+    if (!near) return;
+    const from = (e as FocusEvent).relatedTarget as Node | null;
+    // Without a key that was seen here (a Tab out of an iframe): on at the other end, or in at this one.
+    wrapFocus(panel, end ?? ((near === 'first') === (!from || root.contains(from)) ? 'last' : 'first'));
+  };
   const onFocus = (e: FocusEvent) => {
     const from = e.relatedTarget as Element | null;
     const isLeaving = !from || root.contains(from) || isHostOf(from, root);
@@ -66,17 +89,19 @@ export function keepFocus(panel: HTMLElement, opener: HTMLElement | null): () =>
     end = undefined; // once for a press: a focus trap around the opener may take it back, and is not fought over
     wrapFocus(panel, to);
   };
-  doc.addEventListener('keydown', onKey, true);
-  doc.addEventListener('keyup', onKey, true);
-  doc.addEventListener('focusin', onFocus);
+  const stop = new AbortController();
+  const { signal } = stop;
+  for (const type of ['keydown', 'keyup'] as const) doc.addEventListener(type, onKey, { capture: true, signal });
+  doc.addEventListener('pointerdown', onOther, { capture: true, signal });
+  doc.defaultView?.addEventListener('blur', onOther, { signal });
+  root.addEventListener('focusin', onGuard, { signal });
+  doc.addEventListener('focusin', onFocus, { signal });
   const active = activeIn(panel);
   if (!root.contains(active) && !(active && isAbove(active))) panel.focus({ preventScroll: true });
   return () => {
-    doc.removeEventListener('keydown', onKey, true);
-    doc.removeEventListener('keyup', onKey, true);
-    doc.removeEventListener('focusin', onFocus);
+    stop.abort();
     if (panel.isConnected) return; // still open: only the effect runs again
     const isLost = isFree(doc) && (isFree(document) || document.activeElement === doc.defaultView?.frameElement);
-    if (isLost && back?.isConnected) back.focus({ preventScroll: true });
+    if (isLost) stillThere(opener)?.focus({ preventScroll: true });
   };
 }

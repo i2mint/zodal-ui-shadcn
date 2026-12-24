@@ -14,7 +14,7 @@ import { createPortal } from 'react-dom';
 import { usePress, PressIndicator, PRESS_CLASS } from '../press.js';
 import { useTap, ConfirmButton } from './confirm-button.js';
 import { RowMenu, type RowMenuProps } from './row-menu.js';
-import { focusedElement, keepFocus, wrapFocus } from './sheet-focus.js';
+import { focusedElement, keepFocus } from './sheet-focus.js';
 import { holdPage, listenToTouch } from './sheet-touch.js';
 
 export { SWIPE_CLOSE_PX } from './sheet-touch.js';
@@ -270,7 +270,9 @@ function useNarrow(): boolean {
  * inside itself; mounted in a portal so it renders above sticky bars. The page behind does not
  * scroll while it is open. It takes the focus when it opens (a child with `autoFocus` keeps it), Tab
  * stays inside, and the focus goes back to what opened it: so open it from a press, not from the focus of a
- * field, which would open it again. Put the generated filter config inside it.
+ * field, which would open it again. What opened it is what had the focus then: Safari does not focus a button
+ * that is pressed with a mouse, so there the button must focus itself first. A Tab that comes from the browser's
+ * own bars may go to the page behind, until it reaches the sheet. Put the generated filter config inside it.
  */
 export function Sheet({ open, onClose, title, children, placement = 'auto', container }: SheetProps) {
   const narrow = useNarrow();
@@ -307,19 +309,11 @@ export function Sheet({ open, onClose, title, children, placement = 'auto', cont
         h('h2', { id: titleId, className: 'text-base font-medium' }, title),
         h(IconButton, { label: 'Close', icon: '✕', role: 'close', onPress: onClose }))),
     h('div', { 'data-role': 'body', className: 'overflow-y-auto px-4 pb-4' }, children));
-  /** Beside the `near` end of the panel: Tab goes on at the other end when it leaves the panel here, and at this one when it comes in. */
-  const guard = (near: 'first' | 'last') => h('span', {
-    tabIndex: 0, 'data-role': 'focus-guard', className: 'pointer-events-none fixed outline-none',
-    onFocus: (e: React.FocusEvent) => {
-      const panel = panelRef.current;
-      if (!panel) return;
-      const isComingIn = e.relatedTarget && !panel.contains(e.relatedTarget);
-      wrapFocus(panel, isComingIn ? near : near === 'first' ? 'last' : 'first');
-    },
-  });
+  /** On each side of the panel, a stop where `keepFocus` catches a Tab that leaves it. */
+  const guard = () => h('span', { tabIndex: 0, 'data-role': 'focus-guard', className: 'pointer-events-none fixed outline-none' });
   return createPortal(
     h('div', { ref: rootRef, className: 'fixed inset-0 z-50', 'data-zodal-sheet-root': '' },
       h('div', { 'data-role': 'scrim', className: 'absolute inset-0 bg-foreground/40', onClick: onClose }),
-      guard('first'), panel, guard('last')),
+      guard(), panel, guard()),
     container ?? document.body);
 }

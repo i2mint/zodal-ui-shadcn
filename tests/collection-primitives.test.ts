@@ -283,6 +283,44 @@ describe('Sheet and the focus (#79)', () => {
     expect(active().querySelector('h2')!.textContent).toBe('B');
   });
 
+  it.each([['at once', false], ['at once, to a field that takes it', true], ['later', false]])('goes back to the opener of a sheet that gave way to this one %s', (when, autoFocus) => {
+    const two = (a: boolean, b: boolean) => h(React.StrictMode, null, h('button', { id: 'opener' }),
+      h(Sheet, { open: a, title: 'A', onClose: () => {} }, h('button', { id: 'toB' })),
+      h(Sheet, { open: b, title: 'B', onClose: () => {} }, h('input', { id: 'inB', autoFocus })));
+    mount(two(false, false));
+    focus('#opener');
+    act(() => root!.render(two(true, false)));
+    focus('#toB');
+    if (when === 'later') act(() => root!.render(two(true, true)));
+    act(() => root!.render(two(false, true)));
+    act(() => root!.render(two(false, false)));
+    expect(active().id).toBe('opener');
+  });
+
+  it('comes in at the end that the key goes to, from nowhere too', () => {
+    start();
+    show(true);
+    const [before, after] = [...document.querySelectorAll<HTMLElement>('[data-role=focus-guard]')];
+    act(() => active().blur());
+    key('Tab');
+    act(() => before!.focus());
+    expect(active().getAttribute('aria-label')).toBe('Close');
+    act(() => active().blur());
+    key('Tab', { shiftKey: true });
+    act(() => after!.focus());
+    expect(active().id).toBe('in');
+  });
+
+  it.each([['a press', () => document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }))], ['the window losing the keyboard', () => window.dispatchEvent(new Event('blur'))]])('is not brought back after %s, though the keyup of Tab was not seen', (_, happens) => {
+    start();
+    show(true);
+    focus('#in');
+    key('Tab');
+    act(() => { happens(); });
+    focus('#behind');
+    expect(active().id).toBe('behind');
+  });
+
   it('goes back to the opener of the sheet before, when that one gave way to this', () => {
     const two = (a: boolean, b: boolean) => h('div', null, h('button', { id: 'opener' }),
       h(Sheet, { open: a, title: 'A', onClose: () => {} }, h('button', { id: 'toB' })), h(Sheet, { open: b, title: 'B', onClose: () => {} }));
