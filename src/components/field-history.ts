@@ -275,7 +275,7 @@ export interface HistoryListProps {
   error?: string;
   /** The list closes itself: on Escape (`'escape'`: focus goes back to the field) or a click elsewhere (`'dismiss'`: focus stays where it went). */
   onClose: (reason: 'escape' | 'dismiss') => void;
-  /** Placed under this element on wide screens; a bottom sheet on narrow ones. */
+  /** Placed under this element on wide screens; a bottom sheet on narrow or low ones. */
   anchor?: HTMLElement | null;
   /** The clock for relative times. Default: `Date.now`. */
   now?: () => number;
@@ -283,20 +283,23 @@ export interface HistoryListProps {
   minTarget?: number;
 }
 
-/** Below this width the list is a bottom sheet instead of a popover under the button. */
-const NARROW_QUERY = '(max-width: 640px)';
+/** Narrower or lower than this, the list is a bottom sheet instead of a popover under the button: on a phone held sideways nothing fits under it. */
+const SHEET_QUERY = '(max-width: 640px), (max-height: 500px)';
 
-/** Position a popover under `anchor`, right-aligned to it, kept on screen; a bottom sheet when narrow. */
+/** Position a popover under `anchor`, right-aligned to it, kept on screen; a bottom sheet on a narrow or a low screen. */
 function place(popover: HTMLElement, anchor: HTMLElement | null | undefined): void {
-  const narrow = typeof window.matchMedia === 'function' && window.matchMedia(NARROW_QUERY).matches;
+  const asSheet = typeof window.matchMedia === 'function' && window.matchMedia(SHEET_QUERY).matches;
   const s = popover.style;
   s.margin = '0';
   s.position = 'fixed';
-  if (narrow || !anchor) {
+  if (asSheet || !anchor) {
     Object.assign(s, { left: '0', right: '0', bottom: '0', top: 'auto', width: '100%', maxHeight: '70vh' });
+    // Edge to edge, but what is in it stays clear of a phone's notch and home bar.
+    for (const side of ['left', 'right', 'bottom']) s.setProperty(`padding-${side}`, `max(0.25rem, env(safe-area-inset-${side}))`);
     popover.dataset.sheet = '';
     return;
   }
+  for (const side of ['left', 'right', 'bottom']) s.removeProperty(`padding-${side}`);
   delete popover.dataset.sheet;
   const r = anchor.getBoundingClientRect();
   const width = Math.min(window.innerWidth - 16, Math.max(280, popover.offsetWidth || 320));

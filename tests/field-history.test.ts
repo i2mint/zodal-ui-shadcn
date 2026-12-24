@@ -416,4 +416,21 @@ describe('review fixes', () => {
     const c = mount(h(HistoryButton, { label: 'Lyrics', count: 1, expanded: false, onToggle: () => {}, minTarget: 48 }));
     expect(c.querySelector('button')!.style.minHeight).toBe('48px');
   });
+
+  it.each([
+    ['a wide, tall screen', 1024, 800, false],
+    ['a narrow one', 390, 844, true],
+    ['a low one: a phone held sideways', 844, 331, true],
+  ])('on %s (%i by %i), a bottom sheet: %s', async (_what, width, height, sheet) => {
+    vi.spyOn(window, 'matchMedia' as any).mockImplementation(((q: string) => ({
+      matches: [...q.matchAll(/max-(width|height): (\d+)px/g)].some(([, side, px]) => (side === 'width' ? width : height) <= +px),
+      media: q, addEventListener() {}, removeEventListener() {},
+    })) as any);
+    const f = mountField(fakeStore([['lyrics', 'one']]).store, '');
+    await settle();
+    await f.click(f.button()!);
+    const { style, dataset } = f.list()!;
+    expect('sheet' in dataset).toBe(sheet);
+    expect(style.bottom).toBe(sheet ? '0px' : 'auto');
+  });
 });
