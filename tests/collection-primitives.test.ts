@@ -158,17 +158,22 @@ describe('Sheet', () => {
     }
     style.overflow = '';
   });
-  it('holds the page again after a Suspense around it has hidden it for a while', async () => {
+  it.each([['', false], [', whose fallback locks the page too', true]])('holds the page again after a Suspense around it has hidden it for a while%s', async (_what, locks) => {
     const { style } = document.documentElement;
+    /** Lets go in an effect, which runs after the sheet is shown again. */
+    const Wait = () => {
+      React.useEffect(() => { if (locks) { style.overflow = 'hidden'; return () => { style.overflow = ''; }; } }, []);
+      return 'wait';
+    };
     let arrive = () => {};
     let data: Promise<void> | undefined;
     const Rows = () => { if (data) throw data; return h('p', null, 'rows'); };
-    const page = (open: boolean) => h(React.Suspense, { fallback: 'wait' }, h(Sheet, { open, title: 'A', onClose: () => {}, children: h(Rows) }));
+    const page = (open: boolean) => h(React.Suspense, { fallback: h(Wait) }, h(Sheet, { open, title: 'A', onClose: () => {}, children: h(Rows) }));
     mount(page(true));
     expect(style.overflow).toBe('hidden');
     data = new Promise((resolve) => { arrive = () => { data = undefined; resolve(); }; });
     act(() => root!.render(page(true)));
-    expect(style.overflow).toBe('');
+    expect(style.overflow).toBe(locks ? 'hidden' : '');
     await act(async () => arrive());
     expect(style.overflow).toBe('hidden');
     act(() => root!.render(page(false)));
