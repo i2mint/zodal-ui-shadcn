@@ -233,16 +233,31 @@ try {
   await load(desk);
   await desk.mouse.move(100, 300);
   for (const own of ['', 'overflow-x: hidden;']) {
-    for (const steps of [['dialog that fades', 'sheet', ''], ['dialog', 'sheet', ''], ['sheet', 'dialog', ''], ['sheet', 'dialog that fades', 'sheet', '']]) {
+    for (const steps of [['dialog that fades', 'sheet', ''], ['dialog', 'sheet', ''], ['sheet', 'dialog', ''], ['sheet', 'dialog that fades', 'sheet', ''], ['dialog that locks late', 'sheet', ''], ['sheet', 'dialog that locks late', '']]) {
       await desk.evaluate((style) => { document.body.style.cssText = style; window.scrollTo(0, 0); }, own);
       for (const step of steps) {
         await desk.evaluate((name) => window.show_(name), step);
         await desk.waitForTimeout(100); // longer than the dialog fades
+        if (step !== 'sheet') continue;
+        await desk.mouse.wheel(0, 300);
+        await desk.waitForTimeout(100);
+        if (await desk.evaluate(() => window.scrollY !== 0)) check(false, `${steps.slice(0, -1).join(', then ')}, on a page with "${own}": it scrolls behind the open sheet`);
       }
       await desk.mouse.wheel(0, 300);
       const isMoved = await desk.waitForFunction(() => window.scrollY > 0, undefined, { timeout: 1000 }).then(() => true, () => false);
       check(isMoved, `${steps.slice(0, -1).join(', then ')}, all closed, on a page with "${own}": it scrolls (${await desk.evaluate(() => document.body.style.cssText)})`);
     }
+  }
+  for (const side of ['overflowX', 'overflowY']) for (const value of ['auto', '', 'clip']) {
+    await desk.evaluate(() => { document.body.style.cssText = ''; window.scrollTo(0, 0); window.show_('sheet'); });
+    await desk.waitForTimeout(60);
+    await desk.evaluate(([s, v]) => { document.documentElement.style[s] = v; document.body.style[s] = v; }, [side, value]);
+    await desk.evaluate(() => window.show_(''));
+    await desk.waitForTimeout(60);
+    await desk.mouse.wheel(0, 300);
+    const isMoved = await desk.waitForFunction(() => window.scrollY > 0, undefined, { timeout: 1000 }).then(() => true, () => false);
+    check(isMoved || (side === 'overflowY' && value === 'clip'), `the host set ${side} to "${value}" while a sheet was open: the page scrolls once it is closed (${await desk.evaluate(() => document.documentElement.style.cssText)})`);
+    await desk.evaluate(() => { document.documentElement.style.cssText = ''; document.body.style.cssText = ''; });
   }
 } finally {
   await browser?.close();

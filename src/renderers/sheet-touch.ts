@@ -44,8 +44,8 @@ function hold(doc: Document): () => void {
   const padding = bar > 0 ? (parseFloat(getComputedStyle(el).paddingRight) || 0) + bar : 0;
   // The sides too: `overflow` reads empty when only one of them is set, and they do when it was set with a `var()`.
   const releases = [
-    ...(bar > 0 ? [override(el, 'padding-right', `${padding}px`, ['padding', 'padding-right'])] : []),
-    override(el, 'overflow', 'hidden', ['overflow', 'overflow-x', 'overflow-y']),
+    ...(bar > 0 ? [override(el, ['padding-right'], `${padding}px`, ['padding', 'padding-right'])] : []),
+    override(el, ['overflow', 'overflow-x', 'overflow-y'], 'hidden', ['overflow', 'overflow-x', 'overflow-y']),
   ];
   return () => { for (const release of releases) release(); };
 }
@@ -53,17 +53,17 @@ function hold(doc: Document): () => void {
 /**
  * Set an inline style; the function returned puts back what `el` had among the properties `own`. Not when the host has
  * set it meanwhile: a dialog of the host that was closing as the sheet opened has then taken its own lock off, and what
- * was found is that lock.
+ * was found is that lock. Then only what is still ours goes: `parts` are the properties that `name` sets, itself first.
  */
-function override(el: HTMLElement, name: string, value: string, own: string[]): () => void {
-  const before = own
-    .map((prop) => [prop, el.style.getPropertyValue(prop), el.style.getPropertyPriority(prop)] as const)
-    .filter(([, was]) => was !== '');
-  el.style.setProperty(name, value);
-  const set = el.style.getPropertyValue(name);
+function override(el: HTMLElement, parts: [name: string, ...sides: string[]], value: string, own: string[]): () => void {
+  const read = (prop: string) => [prop, el.style.getPropertyValue(prop), el.style.getPropertyPriority(prop)] as const;
+  const before = own.map(read).filter(([, was]) => was !== '');
+  el.style.setProperty(parts[0], value);
+  const set = parts.map(read);
   return () => {
-    if (el.style.getPropertyValue(name) !== set) return;
-    el.style.removeProperty(name);
+    const ours = set.filter(([prop, was, priority]) => el.style.getPropertyValue(prop) === was && el.style.getPropertyPriority(prop) === priority);
+    for (const [prop] of ours) el.style.removeProperty(prop);
+    if (ours.length < set.length) return;
     for (const [prop, was, priority] of before) el.style.setProperty(prop, was, priority);
   };
 }
