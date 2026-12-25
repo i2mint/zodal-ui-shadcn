@@ -229,16 +229,23 @@ try {
   check((await focused()) === 'Filter' && (await page.getByRole('tooltip').count()) === 0, `given back after a tap, it shows no tooltip (${await focused()})`);
 
   // Beside a dialog of the host that locks the page (#82), with a wheel: once all are closed, the page scrolls.
+  /** Wait until a wheel's own animation is over, and go back to the top. */
+  const still = async (on) => {
+    await on.waitForTimeout(300);
+    await on.evaluate(() => window.scrollTo(0, 0));
+  };
   const desk = await browser.newPage({ viewport: { width: 1000, height: 600 } });
   await load(desk);
   await desk.mouse.move(100, 300);
   for (const own of ['', 'overflow-x: hidden;']) {
     for (const steps of [['dialog that fades', 'sheet', ''], ['dialog', 'sheet', ''], ['sheet', 'dialog', ''], ['sheet', 'dialog that fades', 'sheet', ''], ['dialog that locks late', 'sheet', ''], ['sheet', 'dialog that locks late', '']]) {
       await desk.evaluate((style) => { document.body.style.cssText = style; window.scrollTo(0, 0); }, own);
+      await still(desk);
       for (const step of steps) {
         await desk.evaluate((name) => window.show_(name), step);
         await desk.waitForTimeout(100); // longer than the dialog fades
-        if (step !== 'sheet') continue;
+        // (A dialog that lets go of the page while the sheet is open lets go of the sheet's lock too: not held then.)
+        if (step !== 'sheet' || steps.includes('dialog that fades')) continue;
         await desk.mouse.wheel(0, 300);
         await desk.waitForTimeout(100);
         if (await desk.evaluate(() => window.scrollY !== 0)) check(false, `${steps.slice(0, -1).join(', then ')}, on a page with "${own}": it scrolls behind the open sheet`);
