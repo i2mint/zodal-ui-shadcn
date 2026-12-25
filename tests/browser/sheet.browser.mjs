@@ -268,18 +268,18 @@ try {
   }
 
   // A menu of Radix, by the keyboard: it gives the focus back after the sheet has opened (#82).
-  const focused = () => desk.evaluate(() => { const el = document.activeElement; return el.closest('[data-zodal-sheet]') ? 'the sheet' : el.id || el.tagName; });
+  const deskFocus = () => desk.evaluate(() => { const el = document.activeElement; return el.closest('[data-zodal-sheet]') ? 'the sheet' : el.id || el.tagName; });
   await desk.locator('#radix').focus();
   await desk.keyboard.press('Enter');
   await desk.waitForTimeout(60);
   await desk.keyboard.press('Enter');
   await desk.waitForTimeout(100);
-  const opened = await focused();
+  const opened = await deskFocus();
   await desk.keyboard.press('Tab');
-  const tabbed = await focused();
+  const tabbed = await deskFocus();
   await desk.keyboard.press('Escape');
   await desk.waitForTimeout(60);
-  check([opened, tabbed].every((at) => at === 'the sheet') && (await focused()) === 'radix', `a sheet opened from a menu of Radix: the focus is in ${opened}, after Tab in ${tabbed}, closed on ${await focused()}`);
+  check([opened, tabbed].every((at) => at === 'the sheet') && (await deskFocus()) === 'radix', `a sheet opened from a menu of Radix: the focus is in ${opened}, after Tab in ${tabbed}, closed on ${await deskFocus()}`);
 
   // Escape closes one thing at a time (#82), with real key presses.
   const layers = async (what, prepare, left) => {
