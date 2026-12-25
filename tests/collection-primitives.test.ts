@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { IconButton, OperationBar, SelectionBar, Sheet, splitOperations } from '../src/index.js';
+import { IconButton, OperationBar, SelectionBar, Sheet, TagInput, splitOperations } from '../src/index.js';
+import { ConfirmButton } from '../src/renderers/confirm-button.js';
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 const h = React.createElement;
@@ -237,6 +238,246 @@ describe('Sheet', () => {
   });
 });
 
+describe('Sheet and Escape (#82)', () => {
+  const titles = () => [...document.querySelectorAll('[data-zodal-sheet] h2')].map((el) => el.textContent).sort();
+  const at = (selector: string) => document.querySelector<HTMLElement>(selector)!;
+  const escape = (how: object = {}, target: EventTarget = document.activeElement!) => {
+    const e = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true, composed: true, ...how });
+    act(() => { target.dispatchEvent(e); });
+    return e.defaultPrevented;
+  };
+  /** A sheet with a state of its own, as an app nests them. */
+  const Own = ({ title, children, open = true }: { title: string; children?: React.ReactNode; open?: boolean }) => {
+    const [isOpen, setOpen] = React.useState(open);
+    return h(React.Fragment, null, h('button', { id: `open${title}`, onClick: () => setOpen(true) }), h(Sheet, { open: isOpen, title, onClose: () => setOpen(false) }, children));
+  };
+
+  it.each([['opened one after the other', false], ['open from the start', true]])('closes one of two nested sheets, %s', (_when, open) => {
+    mount(h(React.StrictMode, null, h(Own, { title: 'A', open }, h(Own, { title: 'B', open }))));
+    if (!open) for (const id of ['#openA', '#openB']) click(at(id));
+    expect(titles()).toEqual(['A', 'B']);
+    expect(escape()).toBe(true);
+    expect(titles()).toEqual(['A']);
+    click(at('#openB'));
+    expect(titles()).toEqual(['A', 'B']);
+    escape();
+    escape();
+    expect(titles()).toEqual([]);
+    expect(escape({}, document.body)).toBe(false); // for the page again
+  });
+
+  it('closes the one opened last of two side by side, wherever the focus is, also when the other renders again', () => {
+    const page = (n: number) => h('div', null, h(Own, { title: 'A', open: false, children: h('input', { id: 'inA', 'data-n': n }) }), h(Own, { title: 'B', open: false }));
+    mount(page(0));
+    for (const id of ['#openB', '#openA']) click(at(id));
+    act(() => root!.render(page(1)));
+    escape({}, document.body);
+    expect(titles()).toEqual(['B']);
+    click(at('#openA'));
+    escape({}, at('[data-zodal-sheet] h2')); // of B
+    expect(titles()).toEqual(['B']);
+  });
+
+  it('leaves the sheet open for what takes the key: a suggestion list, a question, an input method, the host', () => {
+    const field = { value: [], onChange: () => {}, name: 'tags', onBlur: () => {} };
+    mount(h(Own, { title: 'A' },
+      h(TagInput as any, { field, config: { name: 'tags', label: 'Tags', options: [{ label: 'rock', value: 'rock' }] }, context: { mode: 'form' } }),
+      h(SelectionBar, { count: 3, operations: [{ name: 'rm', label: 'Delete', confirmWithCount: true }], onRun: () => {} } as any),
+      h('input', { id: 'own', onKeyDown: (e: React.KeyboardEvent) => e.preventDefault() })));
+    const input = at('[data-zodal-tags] input');
+    act(() => { input.focus(); input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })); });
+    expect(input.getAttribute('aria-expanded')).toBe('true');
+    escape({}, input);
+    expect([input.getAttribute('aria-expanded'), titles()]).toEqual(['false', ['A']]);
+    click(at('[data-action=rm] button'));
+    escape(); // where the focus is: on Cancel
+    expect([at('[data-role=cancel]'), titles()]).toEqual([null, ['A']]);
+    expect(document.activeElement).toBe(at('[data-action=rm] button'));
+    escape({}, at('#own'));
+    escape({ isComposing: true }, input);
+    escape({ keyCode: 229 }, input);
+    escape({ repeat: true }, input);
+    expect(titles()).toEqual(['A']);
+    escape({}, input);
+    expect(titles()).toEqual([]);
+  });
+
+  it('is for a dialog or a menu over the sheet, and in it, not for the dialog that opened it', () => {
+    mount(h('div', null, h('div', { role: 'dialog' }, h('button', { id: 'opener' })), h('div', { role: 'dialog' }, h('button', { id: 'over' })),
+      h(Own, { title: 'A', open: false }, h('dialog', { open: true }, h('button', { id: 'native' })), h('div', { role: 'listbox', tabIndex: 0, id: 'list' }))));
+    const show = () => { at('#opener').focus(); if (!titles().length) click(at('#openA')); };
+    for (const [id, left] of [['#over', ['A']], ['#native', ['A']], ['#opener', []], ['#list', []]] as const) {
+      show();
+      escape({}, at(id));
+      expect([id, titles()]).toEqual([id, left]);
+    }
+  });
+
+  it('leaves a click and a key in it to the page, not to the row that it is rendered in', () => {
+    const Row = () => {
+      const [open, setOpen] = React.useState(false);
+      return h('div', { id: 'row', onClick: () => setOpen(true), onKeyDown: (e: React.KeyboardEvent) => { if (/^( |Enter|Escape)$/.test(e.key)) e.preventDefault(); rowKeys.push(e.key); } }, 'row', h(Sheet, { open, title: 'A', onClose: () => setOpen(false) }, h('input', { id: 'text' })));
+    };
+    const rowKeys: string[] = [];
+    let heard = 0;
+    const onPage = () => { heard++; };
+    document.addEventListener('click', onPage);
+    mount(h(Row));
+    for (const way of ['[data-role=scrim]', '[aria-label=Close]']) {
+      click(at('#row'));
+      click(at(way));
+      expect([way, titles()]).toEqual([way, []]);
+    }
+    document.removeEventListener('click', onPage);
+    expect(heard).toBe(4);
+    click(at('#row'));
+    const key = (how: KeyboardEventInit) => { const e = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...how }); act(() => { at('#text').dispatchEvent(e); }); return e.defaultPrevented; };
+    expect([key({ key: ' ' }), key({ key: 'Enter' }), key({ key: 'k', metaKey: true }), key({ key: 'Tab' })]).toEqual([false, false, false, false]);
+    act(() => { at('#text').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
+    expect(titles()).toEqual([]); // not taken by the row, whatever it does on Escape
+    expect(rowKeys).toEqual(['k', 'Tab']);
+  });
+
+  it('closes over a dialog of the host that refuses the key to stay open, after what is open in the sheet', () => {
+    const refuse = (e: KeyboardEvent) => { if (e.key === 'Escape') e.preventDefault(); }; // as `onEscapeKeyDown` of Radix
+    document.addEventListener('keydown', refuse, true);
+    mount(h('div', null, h('div', { role: 'dialog' }, h('button', { id: 'opener' })), h(Own, { title: 'A', open: false },
+      h('input', { id: 'own', onKeyDown: (e: React.KeyboardEvent) => e.preventDefault() }), h(Own, { title: 'B', open: false }))));
+    at('#opener').focus();
+    for (const id of ['#openA', '#openB']) click(at(id));
+    const over = document.body.appendChild(document.createElement('div')); // a list of the host for a field in the sheet
+    over.setAttribute('role', 'listbox');
+    escape();
+    expect(titles()).toEqual(['A', 'B']);
+    over.remove();
+    escape();
+    expect(titles()).toEqual(['A']);
+    escape({}, at('#own'));
+    expect(titles()).toEqual(['A']);
+    const drawer = document.body.appendChild(document.createElement('div')); // always in the page, closed now
+    drawer.innerHTML = '<div role="dialog"></div>';
+    drawer.setAttribute('inert', '');
+    escape();
+    expect(titles()).toEqual([]);
+    drawer.remove();
+    document.removeEventListener('keydown', refuse, true);
+  });
+
+  it('closes the one that is left when the app closes the other, over a dialog that refuses the key', () => {
+    const refuse = (e: KeyboardEvent) => { if (e.key === 'Escape') e.preventDefault(); };
+    document.addEventListener('keydown', refuse, true);
+    let closed = 0;
+    const page = (both: boolean) => h('div', null, h(Sheet, { key: 'A', open: both, title: 'A', onClose: () => {} }), h(Sheet, { key: 'B', open: true, title: 'B', onClose: () => { closed++; } }));
+    mount(page(true));
+    act(() => root!.render(page(false)));
+    escape();
+    document.removeEventListener('keydown', refuse, true);
+    expect(closed).toBe(1);
+  });
+
+  it('closes one of two, also when a shortcut of the whole page takes the key', () => {
+    const clear = (e: KeyboardEvent) => { if (e.key === 'Escape') e.preventDefault(); };
+    document.addEventListener('keydown', clear);
+    mount(h(Own, { title: 'A', open: false }, h('input', { id: 'own', onKeyDown: (e: React.KeyboardEvent) => e.preventDefault() }), h(Own, { title: 'B', open: false })));
+    for (const id of ['#openA', '#openB']) click(at(id));
+    escape();
+    expect(titles()).toEqual(['A']);
+    escape({}, at('#own'));
+    expect(titles()).toEqual(['A']);
+    escape();
+    expect(titles()).toEqual([]);
+    document.removeEventListener('keydown', clear);
+  });
+
+  it('is not for a sheet that a Suspense hides', () => {
+    const never = new Promise<void>(() => {});
+    const Rows = ({ waits }: { waits: boolean }) => { if (waits) throw never; return null; };
+    const closed: string[] = [];
+    const page = (waits: boolean) => h('div', null, h(Sheet, { open: true, title: 'A', onClose: () => { closed.push('A'); } }),
+      h(React.Suspense, { fallback: null }, h(Sheet, { open: true, title: 'B', onClose: () => { closed.push('B'); }, children: h(Rows, { waits }) })));
+    mount(page(false));
+    act(() => root!.render(page(true)));
+    escape({}, document.body);
+    expect(closed).toEqual(['A']);
+  });
+
+  it('a question takes the focus only for a press on it', () => {
+    let now = 0;
+    let runs = 0;
+    let undo = false;
+    const run = () => { runs++; if (undo) at('#undo').focus(); };
+    const page = (more: object = {}) => h('div', null, h('input', { id: 'search' }), h('button', { id: 'undo' }),
+      h(ConfirmButton, { label: 'Delete', confirmText: 'Delete 3?', role: 'rm', run, now: () => now, ...more }));
+    const focused = () => { const el = document.activeElement as HTMLElement; return el.id || el.dataset.role; };
+    const ask = () => click(at('[data-role=rm]'));
+    mount(page());
+    ask();
+    expect(focused()).toBe('cancel');
+    const held = new KeyboardEvent('keydown', { key: 'Enter', repeat: true, bubbles: true, cancelable: true });
+    act(() => { at('[data-role=cancel]').dispatchEvent(held); });
+    expect(held.defaultPrevented).toBe(true);
+    at('#search').focus();
+    act(() => root!.render(page({ disabled: true })));
+    act(() => root!.render(page()));
+    expect([!!at('[data-role=cancel]'), focused()]).toEqual([true, 'search']); // still asks
+    click(at('[data-role=cancel]'));
+    expect(focused()).toBe('rm');
+    at('#search').focus();
+    act(() => root!.render(page({ confirmText: undefined })));
+    act(() => root!.render(page()));
+    expect(focused()).toBe('search');
+    for (const [moves, to] of [[false, 'rm'], [true, 'undo']] as const) {
+      undo = moves;
+      ask();
+      now += 1000;
+      at('[data-role=rm]').focus();
+      click(at('[data-role=rm]'));
+      expect(focused()).toBe(to);
+    }
+    expect(runs).toBe(2);
+    // What `run` draws has `autoFocus`, and stands before the button.
+    const App = () => {
+      const [isDone, setDone] = React.useState(false);
+      return h('div', null, isDone ? h('input', { id: 'reason', autoFocus: true }) : null, h(ConfirmButton, { label: 'Delete', confirmText: 'Delete 3?', role: 'rm', run: () => setDone(true), now: () => now }));
+    };
+    act(() => root!.render(h(App)));
+    ask();
+    now += 1000;
+    ask();
+    expect(focused()).toBe('reason');
+  });
+
+  it('still closes, and in the same order, when its container changes', () => {
+    const [one, two] = [1, 2].map(() => document.body.appendChild(document.createElement('div')));
+    const frame = document.body.appendChild(document.createElement('iframe'));
+    const closed: string[] = [];
+    const page = (container?: HTMLElement) => h('div', null, ...['A', 'B'].map((title) => h(Sheet, { key: title, open: true, title, container: title === 'A' ? container : undefined, onClose: () => { closed.push(title); } })));
+    mount(page(one));
+    act(() => root!.render(page(two)));
+    escape({}, document.body);
+    expect(closed).toEqual(['B']);
+    act(() => root!.render(h('div', null, h(Sheet, { key: 'A', open: true, title: 'A', container: frame.contentDocument!.body, onClose: () => { closed.push('A'); } }))));
+    escape({}, frame.contentDocument!.querySelector('[role=dialog]')!);
+    expect(closed).toEqual(['B', 'A']);
+    expect([document.documentElement.style.overflow, frame.contentDocument!.documentElement.style.overflow]).toEqual(['', 'hidden']);
+    act(() => root!.unmount());
+    root = undefined;
+    for (const el of [one, two, frame]) el!.remove();
+  });
+
+  it('is heard in the document of its container too', () => {
+    const frame = document.body.appendChild(document.createElement('iframe'));
+    let closed = 0;
+    mount(h(Sheet, { open: true, title: 'A', container: frame.contentDocument!.body, onClose: () => { closed++; } }));
+    escape({}, frame.contentDocument!.querySelector('[role=dialog]')!);
+    escape({}, document.body);
+    expect(closed).toBe(2);
+    act(() => root!.unmount());
+    root = undefined;
+    frame.remove();
+  });
+});
+
 describe('Sheet and the focus (#79)', () => {
   const at = (selector: string) => document.querySelector<HTMLElement>(selector)!;
   const active = () => document.activeElement as HTMLElement;
@@ -342,6 +583,44 @@ describe('Sheet and the focus (#79)', () => {
     key('Tab');
     focus('#above');
     expect(active().id).toBe('above');
+  });
+
+  /** As Radix's menus and dialogs do: when it goes, it gives the focus back a moment later. */
+  const LateMenu = ({ onPick }: { onPick: () => void }) => {
+    React.useEffect(() => () => { setTimeout(() => document.getElementById('trigger')?.focus()); }, []);
+    return h('div', { role: 'menu' }, h('button', { id: 'item', onClick: onPick }));
+  };
+  it.each([[false, 0], [true, 0], [false, 30]])('comes back when the menu it was opened from gives it to the page behind, a moment later (autoFocus: %s, menu gone after %s ms)', async (autoFocus, exit) => {
+    const App = () => {
+      const [menu, setMenu] = React.useState(true);
+      const [open, setOpen] = React.useState(false);
+      const pick = () => { setOpen(true); if (exit) setTimeout(() => setMenu(false), exit); else setMenu(false); };
+      return h('div', null, h('button', { id: 'trigger' }), h('button', { id: 'behind' }), menu ? h(LateMenu, { onPick: pick }) : null,
+        h(Sheet, { open, title: 'T', onClose: () => setOpen(false) }, h('input', { id: 'in', autoFocus })));
+    };
+    mount(h(App));
+    focus('#item');
+    click(at('#item'));
+    key('Enter', {}, 'keyup'); // of the key that picked it
+    for (const ms of [exit + 5, 5]) await act(() => new Promise((done) => { setTimeout(done, ms); })); // React draws at the end of each
+    expect(active()).toBe(at(autoFocus ? '#in' : '[role=dialog]'));
+    focus('#behind'); // only once: the host may mean it
+    expect(active().id).toBe('behind');
+    focus('#in');
+    click(at('[aria-label=Close]'));
+    expect(active().id).toBe('trigger');
+  });
+
+  it('is left where the host puts it, a moment later, when what opened it was drawn anew', async () => {
+    const App = () => {
+      const [open, setOpen] = React.useState(false);
+      return h('div', null, h('button', { key: String(open), id: 'opener', onClick: () => setOpen(true) }), h('button', { id: 'behind' }), h(Sheet, { open, title: 'T', onClose: () => {} }));
+    };
+    mount(h(App));
+    focus('#opener');
+    click(at('#opener'));
+    focus('#behind');
+    expect(active().id).toBe('behind');
   });
 
   it('is left in a sheet above that is open from the start', () => {

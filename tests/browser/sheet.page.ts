@@ -1,7 +1,8 @@
 /** The page of sheet.browser.mjs: a long page with a Sheet over it, whose kind `window.open_(kind)` says (words of it: bottom, side, long, drags, frame, keys, odd). */
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import { IconButton, MenuItem, RowMenu, Sheet } from '../../src/index.js';
+import { FocusScope } from '@radix-ui/react-focus-scope';
+import { IconButton, MenuItem, RowMenu, SelectionBar, Sheet, TagInput } from '../../src/index.js';
 
 const h = React.createElement;
 const lines = (n: number, of: string) => Array.from({ length: n }, (_, i) => h('p', { key: i, style: { margin: 0, height: 40 } }, `${of} ${i}`));
@@ -50,4 +51,37 @@ function Host() {
   useLockBodyScroll(React.useEffect, shown === 'dialog that locks late');
   return h(Sheet, { open: shown === 'sheet', title: 'Host', onClose: () => setShown('') });
 }
-createRoot(document.getElementById('root')!).render(h(React.Fragment, null, h(Page), h(Host)));
+/** A sheet with a state of its own, opened by `window.openSheet_(title)`, as an app nests them. */
+function Own({ title, children }: { title: string; children?: React.ReactNode }) {
+  const [isOpen, setOpen] = React.useState(false);
+  ((window as any).sheets_ ??= {})[title] = setOpen;
+  return h(Sheet, { open: isOpen, title, placement: 'side', onClose: () => setOpen(false) }, children);
+}
+(window as any).openSheet_ = (title: string) => (window as any).sheets_[title](true);
+
+/** What Escape may be for: a sheet in a sheet, a suggestion list and a native dialog in one, and a native dialog over one. */
+function Layers() {
+  const [tags, setTags] = React.useState<unknown[]>([]);
+  return h(React.Fragment, null,
+    h(Own, { title: 'outer' },
+      h(TagInput as any, { field: { value: tags, onChange: setTags, name: 'tags', onBlur() {} }, config: { name: 'tags', label: 'Tags', options: [{ label: 'rock', value: 'rock' }] }, context: { mode: 'form' } }),
+      h(SelectionBar as any, { count: 3, operations: [{ name: 'rm', label: 'Delete', confirmWithCount: true }], onRun() {} }),
+      h('button', { id: 'pop', popoverTarget: 'popped' } as any, 'Pop'), h('div', { id: 'popped', popover: 'auto' } as any, 'popped'),
+      h('dialog', { id: 'native-in' }, h('input')), h(Own, { title: 'inner' })),
+    h('dialog', { id: 'native-over' }, h('input')));
+}
+/** A menu on Radix's own focus scope, which gives the focus back a moment after it has gone; its item opens a sheet. */
+function RadixMenu() {
+  const [isMenu, setMenu] = React.useState(false);
+  const [isOpen, setOpen] = React.useState(false);
+  return h(React.Fragment, null, h('button', { id: 'radix', onClick: () => setMenu(true) }, 'Menu'),
+    isMenu ? h(FocusScope, { trapped: true, role: 'menu' } as any, h('button', { id: 'filter', onClick: () => { setMenu(false); setOpen(true); } }, 'Filter')) : null,
+    h(Sheet, { open: isOpen, title: 'from Radix', placement: 'side', onClose: () => setOpen(false) }, h('input')));
+}
+/** A sheet in the row that opens it, which counts the keys that it takes for its own. */
+function Row() {
+  const [isOpen, setOpen] = React.useState(false);
+  const onKeyDown = (e: React.KeyboardEvent) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); setOpen(true); } };
+  return h('div', { id: 'row', tabIndex: 0, onClick: () => setOpen(true), onKeyDown }, 'row', h(Sheet, { open: isOpen, title: 'in a row', placement: 'side', onClose: () => setOpen(false) }, h('input', { id: 'in-row' })));
+}
+createRoot(document.getElementById('root')!).render(h(React.Fragment, null, h(Page), h(Host), h(Layers), h(RadixMenu), h(Row)));

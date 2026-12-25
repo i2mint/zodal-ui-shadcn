@@ -266,6 +266,71 @@ try {
     check(isMoved || (side === 'overflowY' && value === 'clip'), `the host set ${side} to "${value}" while a sheet was open: the page scrolls once it is closed (${await desk.evaluate(() => document.documentElement.style.cssText)})`);
     await desk.evaluate(() => { document.documentElement.style.cssText = ''; document.body.style.cssText = ''; });
   }
+
+  // A menu of Radix, by the keyboard: it gives the focus back after the sheet has opened (#82).
+  const deskFocus = () => desk.evaluate(() => { const el = document.activeElement; return el.closest('[data-zodal-sheet]') ? 'the sheet' : el.id || el.tagName; });
+  await desk.locator('#radix').focus();
+  await desk.keyboard.press('Enter');
+  await desk.waitForTimeout(60);
+  await desk.keyboard.press('Enter');
+  await desk.waitForTimeout(100);
+  const opened = await deskFocus();
+  await desk.keyboard.press('Tab');
+  const tabbed = await deskFocus();
+  await desk.keyboard.press('Escape');
+  await desk.waitForTimeout(60);
+  check([opened, tabbed].every((at) => at === 'the sheet') && (await deskFocus()) === 'radix', `a sheet opened from a menu of Radix: the focus is in ${opened}, after Tab in ${tabbed}, closed on ${await deskFocus()}`);
+
+  // Escape closes one thing at a time (#82), with real key presses.
+  const layers = async (what, prepare, left) => {
+    await prepare();
+    const seen = [];
+    for (const expected of left) {
+      await desk.waitForTimeout(60);
+      await desk.keyboard.press('Escape');
+      await desk.waitForTimeout(60);
+      seen.push(await desk.evaluate(() => [...document.querySelectorAll('[data-zodal-sheet] h2, :not([hidden]) > [role=listbox], dialog[open], [data-role=cancel], :popover-open:not([popover=toast])')].map((el) => (el.tagName === 'H2' ? el.textContent : el.dataset.role ? 'question' : el.id === 'popped' || el.tagName === 'DIALOG' ? el.id : 'list')).join(' ')));
+      if (seen.at(-1) !== expected) break;
+    }
+    check(seen.join() === left.join(), `Escape, ${what}: left open, press by press: ${seen.map((s) => s || 'nothing').join(', ')}`);
+    await desk.evaluate(() => { for (const el of document.querySelectorAll('dialog[open]')) el.close(); for (const set of Object.values(window.sheets_)) set(false); });
+    await desk.waitForTimeout(60);
+  };
+  const openSheet = (title) => desk.evaluate((t) => window.openSheet_(t), title);
+  const showNative = (id) => desk.evaluate((i) => document.getElementById(i).showModal(), id);
+  await layers('two nested sheets', async () => { await openSheet('outer'); await desk.waitForTimeout(60); await openSheet('inner'); }, ['outer', '']);
+  await layers('a suggestion list in a sheet', async () => { await openSheet('outer'); await desk.locator('[data-zodal-tags] input').click(); await desk.keyboard.type('ro'); await desk.getByRole('option').waitFor(); }, ['outer', '']);
+  await layers('a native dialog in a sheet', async () => { await openSheet('outer'); await desk.waitForTimeout(60); await showNative('native-in'); }, ['outer', '']);
+  await layers('a native dialog over a sheet', async () => { await openSheet('outer'); await desk.waitForTimeout(60); await showNative('native-over'); }, ['outer', '']);
+  await layers('a question in a sheet', async () => { await openSheet('outer'); await desk.locator('[data-action=rm] button').click(); }, ['outer', '']);
+  await layers('a popover in a sheet, the focus on its button', async () => { await openSheet('outer'); await desk.locator('#pop').click(); }, ['outer', '']);
+  const refusal = () => { window.refuse_ = (e) => { if (e.key === 'Escape') e.preventDefault(); }; document.addEventListener('keydown', window.refuse_, true); };
+  await layers('a sheet over a dialog that refuses the key', async () => { await desk.evaluate(refusal); await openSheet('outer'); await desk.locator('[data-zodal-tags] input').click(); await desk.keyboard.type('ro'); await desk.getByRole('option').waitFor(); }, ['outer', '']);
+  // A layer that is over the sheet and goes at once, before the sheet hears the key, as Radix's tooltips do.
+  await layers('a tooltip of the host over the sheet', async () => { await openSheet('outer'); await desk.evaluate(() => { const tip = document.body.appendChild(document.createElement('div')); tip.role = 'tooltip'; tip.textContent = 'tip'; document.addEventListener('keydown', () => tip.remove(), { capture: true, once: true }); }); }, ['outer', '']);
+  await layers('a drawer that is always in the page, hidden', async () => { await openSheet('outer'); await desk.evaluate(() => { const drawer = document.body.appendChild(document.createElement('div')); drawer.role = 'dialog'; drawer.style.visibility = 'hidden'; drawer.textContent = 'drawer'; }); }, ['']);
+  await desk.evaluate(() => document.removeEventListener('keydown', window.refuse_, true));
+  await layers('a message in a popover of its own kind', async () => { await openSheet('outer'); await desk.evaluate(() => { const toast = document.body.appendChild(document.createElement('div')); toast.setAttribute('popover', 'toast'); toast.textContent = 'saved'; toast.showPopover(); }); }, ['']);
+
+  // A sheet in the row that opens it: its clicks and keys are its own, and the page hears them.
+  await desk.evaluate(() => { window.clicks_ = 0; document.addEventListener('click', () => { window.clicks_++; }); });
+  const inRow = desk.getByRole('dialog', { name: 'in a row' });
+  await desk.locator('#row').focus();
+  await desk.keyboard.press('Enter');
+  await desk.locator('#in-row').click();
+  await desk.keyboard.type('a b');
+  const typed = await desk.locator('#in-row').inputValue();
+  await inRow.getByRole('button', { name: 'Close' }).focus();
+  await desk.keyboard.press('Enter');
+  await desk.waitForTimeout(60);
+  check(typed === 'a b' && (await inRow.count()) === 0 && (await desk.evaluate(() => window.clicks_)) === 2, `a sheet in the row that opens it: typed "${typed}", closed by Enter on Close, ${await desk.evaluate(() => window.clicks_)} clicks heard by the page`);
+
+  await desk.evaluate(() => window.open_('side frame'));
+  await desk.frameLocator('iframe').getByRole('dialog').waitFor();
+  await desk.waitForTimeout(60);
+  await desk.keyboard.press('Escape');
+  await desk.waitForTimeout(60);
+  check((await desk.frameLocator('iframe').getByRole('dialog').count()) === 0, 'Escape, a sheet in an iframe that has the focus: closed');
 } finally {
   await browser?.close();
   rmSync(out, { recursive: true, force: true });
