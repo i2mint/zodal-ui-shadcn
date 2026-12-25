@@ -10,8 +10,11 @@
  */
 import { activeIn, holds, isHostOf, upFrom } from './dom-trees.js';
 
+/** The scrim and the panel of a sheet. */
+const SHEET = '[data-zodal-sheet-root]';
+
 /** What may be above the sheet: it has the focus for itself. */
-const ABOVE = 'dialog, [popover], [role=dialog], [role=alertdialog], [role=menu], [role=listbox], [role=status], [role=alert], [aria-live], [data-zodal-sheet-root]';
+const ABOVE = `dialog, [popover], [role=dialog], [role=alertdialog], [role=menu], [role=listbox], [role=status], [role=alert], [aria-live], ${SHEET}`;
 
 const CONTROLS = 'a[href], area[href], button, input, select, textarea, summary, iframe, audio[controls], video[controls], [contenteditable], [tabindex]';
 
@@ -60,22 +63,35 @@ function stillThere(opener: HTMLElement | null): HTMLElement | null {
   return at ?? null;
 }
 
+const matches = (node: Node, selector: string): boolean => !!(node as Element).matches?.(selector);
+
+/** Whether `node` is in something above the sheet `root`: not what holds the sheet, nor what holds its opener. */
+function isAbove(root: Element, node: Node, layers = ABOVE): boolean {
+  const from = stillThere(openers.get(root) ?? null);
+  return [...upFrom(node)].some((at) => matches(at, layers) && !holds(at, root) && !(from && holds(at, from)));
+}
+
+/** Whether a key pressed at `node` is for a dialog or a menu over the sheet `root`, or in it: a native one closes on Escape by itself. */
+export function isForLayerOver(root: Element, node: Node): boolean {
+  const path = [...upFrom(node)];
+  const at = path.indexOf(root);
+  if (at >= 0) return path.slice(0, at).some((inner) => matches(inner, 'dialog, [popover]:not([popover=manual])'));
+  if (path.some((outer) => matches(outer, SHEET))) return false; // which of two sheets is above is known by when they opened
+  return isAbove(root, node, 'dialog, [popover], [role=dialog], [role=alertdialog], [role=menu], [role=listbox]');
+}
+
 /**
  * Move the focus into `panel`, unless a child took it already (`autoFocus`), and bring it back when Tab
  * takes it to the page behind, or to the guard on either side of the panel. The function returned gives it to
  * `opener`, if the panel is gone and nothing else took the focus.
  */
 export function keepFocus(panel: HTMLElement, opener: HTMLElement | null): () => void {
-  const root: Element = panel.closest('[data-zodal-sheet-root]') ?? panel;
+  const root: Element = panel.closest(SHEET) ?? panel;
   const doc = panel.ownerDocument;
   // What opened it may have gone at once with a dialog of the host, which gave the focus back: to what has it now.
   const now = focusedElement();
   const back = stillThere(opener) ?? (now && !holds(root, now) ? now : openers.get(root) ?? opener);
   openers.set(root, back);
-  const isAbove = (node: Node) => {
-    const from = stillThere(back);
-    return [...upFrom(node)].some((at) => !!(at as Element).matches?.(ABOVE) && !holds(at, root) && !(from && holds(at, from)));
-  };
   /** The end of the panel at which a Tab that is being pressed goes on. */
   let end: 'first' | 'last' | undefined;
   const onKey = (e: KeyboardEvent) => { end = e.type === 'keydown' && e.key === 'Tab' ? (e.shiftKey ? 'last' : 'first') : undefined; };
@@ -90,8 +106,8 @@ export function keepFocus(panel: HTMLElement, opener: HTMLElement | null): () =>
   const onFocus = (e: FocusEvent) => {
     const from = e.relatedTarget as Element | null;
     const isLeaving = !from || root.contains(from) || isHostOf(from, root);
-    if (!end || !isLeaving || root.contains(activeIn(panel)) || isAbove(e.composedPath()[0] as Node)) return;
-    if (doc.activeElement && isAbove(doc.activeElement)) return; // a sheet above has brought it back to itself
+    if (!end || !isLeaving || root.contains(activeIn(panel)) || isAbove(root, e.composedPath()[0] as Node)) return;
+    if (doc.activeElement && isAbove(root, doc.activeElement)) return; // a sheet above has brought it back to itself
     const to = end;
     end = undefined; // once for a press: a focus trap around the opener may take it back, and is not fought over
     wrapFocus(panel, to);
@@ -104,7 +120,7 @@ export function keepFocus(panel: HTMLElement, opener: HTMLElement | null): () =>
   root.addEventListener('focusin', onGuard, { signal });
   doc.addEventListener('focusin', onFocus, { signal });
   const active = activeIn(panel);
-  if (!root.contains(active) && !(active && isAbove(active))) panel.focus({ preventScroll: true });
+  if (!root.contains(active) && !(active && isAbove(root, active))) panel.focus({ preventScroll: true });
   return () => {
     stop.abort();
     if (panel.isConnected) return; // still open: only the effect runs again

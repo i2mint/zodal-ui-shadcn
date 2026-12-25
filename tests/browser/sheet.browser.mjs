@@ -266,6 +266,34 @@ try {
     check(isMoved || (side === 'overflowY' && value === 'clip'), `the host set ${side} to "${value}" while a sheet was open: the page scrolls once it is closed (${await desk.evaluate(() => document.documentElement.style.cssText)})`);
     await desk.evaluate(() => { document.documentElement.style.cssText = ''; document.body.style.cssText = ''; });
   }
+
+  // Escape closes one thing at a time (#82), with real key presses.
+  const layers = async (what, prepare, left) => {
+    await prepare();
+    const seen = [];
+    for (const expected of left) {
+      await desk.waitForTimeout(60);
+      await desk.keyboard.press('Escape');
+      await desk.waitForTimeout(60);
+      seen.push(await desk.evaluate(() => [...document.querySelectorAll('[data-zodal-sheet] h2, :not([hidden]) > [role=listbox], dialog[open]')].map((el) => (el.tagName === 'H2' ? el.textContent : el.tagName === 'DIALOG' ? el.id : 'list')).join(' ')));
+      if (seen.at(-1) !== expected) break;
+    }
+    check(seen.join() === left.join(), `Escape, ${what}: left open, press by press: ${seen.map((s) => s || 'nothing').join(', ')}`);
+    await desk.evaluate(() => { for (const el of document.querySelectorAll('dialog[open]')) el.close(); for (const set of Object.values(window.sheets_)) set(false); });
+    await desk.waitForTimeout(60);
+  };
+  const openSheet = (title) => desk.evaluate((t) => window.openSheet_(t), title);
+  const showNative = (id) => desk.evaluate((i) => document.getElementById(i).showModal(), id);
+  await layers('two nested sheets', async () => { await openSheet('outer'); await desk.waitForTimeout(60); await openSheet('inner'); }, ['outer', '']);
+  await layers('a suggestion list in a sheet', async () => { await openSheet('outer'); await desk.locator('[data-zodal-tags] input').click(); await desk.keyboard.type('ro'); await desk.getByRole('option').waitFor(); }, ['outer', '']);
+  await layers('a native dialog in a sheet', async () => { await openSheet('outer'); await desk.waitForTimeout(60); await showNative('native-in'); }, ['outer', '']);
+  await layers('a native dialog over a sheet', async () => { await openSheet('outer'); await desk.waitForTimeout(60); await showNative('native-over'); }, ['outer', '']);
+  await desk.evaluate(() => window.open_('side frame'));
+  await desk.frameLocator('iframe').getByRole('dialog').waitFor();
+  await desk.waitForTimeout(60);
+  await desk.keyboard.press('Escape');
+  await desk.waitForTimeout(60);
+  check((await desk.frameLocator('iframe').getByRole('dialog').count()) === 0, 'Escape, a sheet in an iframe that has the focus: closed');
 } finally {
   await browser?.close();
   rmSync(out, { recursive: true, force: true });

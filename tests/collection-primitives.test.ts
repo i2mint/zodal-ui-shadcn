@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { IconButton, OperationBar, SelectionBar, Sheet, splitOperations } from '../src/index.js';
+import { IconButton, OperationBar, SelectionBar, Sheet, TagInput, splitOperations } from '../src/index.js';
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 const h = React.createElement;
@@ -234,6 +234,104 @@ describe('Sheet', () => {
     expect(document.body.querySelector('[role=dialog]')).toBeNull();
     act(() => root!.render(h(Sheet, { open: true, title: 'T', placement: 'side', onClose: () => {} })));
     expect(document.body.querySelector('[data-zodal-sheet=side]')).not.toBeNull();
+  });
+});
+
+describe('Sheet and Escape (#82)', () => {
+  const titles = () => [...document.querySelectorAll('[data-zodal-sheet] h2')].map((el) => el.textContent).sort();
+  const at = (selector: string) => document.querySelector<HTMLElement>(selector)!;
+  const escape = (how: object = {}, target: EventTarget = document.activeElement!) => {
+    const e = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true, composed: true, ...how });
+    act(() => { target.dispatchEvent(e); });
+    return e.defaultPrevented;
+  };
+  /** A sheet with a state of its own, as an app nests them. */
+  const Own = ({ title, children, open = true }: { title: string; children?: React.ReactNode; open?: boolean }) => {
+    const [isOpen, setOpen] = React.useState(open);
+    return h(React.Fragment, null, h('button', { id: `open${title}`, onClick: () => setOpen(true) }), h(Sheet, { open: isOpen, title, onClose: () => setOpen(false) }, children));
+  };
+
+  it.each([['opened one after the other', false], ['open from the start', true]])('closes one of two nested sheets, %s', (_when, open) => {
+    mount(h(React.StrictMode, null, h(Own, { title: 'A', open }, h(Own, { title: 'B', open }))));
+    if (!open) for (const id of ['#openA', '#openB']) click(at(id));
+    expect(titles()).toEqual(['A', 'B']);
+    expect(escape()).toBe(true);
+    expect(titles()).toEqual(['A']);
+    click(at('#openB'));
+    expect(titles()).toEqual(['A', 'B']);
+    escape();
+    escape();
+    expect(titles()).toEqual([]);
+    expect(escape({}, document.body)).toBe(false); // for the page again
+  });
+
+  it('closes the one opened last of two side by side, wherever the focus is, also when the other renders again', () => {
+    const page = (n: number) => h('div', null, h(Own, { title: 'A', open: false, children: h('input', { id: 'inA', 'data-n': n }) }), h(Own, { title: 'B', open: false }));
+    mount(page(0));
+    for (const id of ['#openB', '#openA']) click(at(id));
+    act(() => root!.render(page(1)));
+    escape({}, document.body);
+    expect(titles()).toEqual(['B']);
+    click(at('#openA'));
+    escape({}, at('[data-zodal-sheet] h2')); // of B
+    expect(titles()).toEqual(['B']);
+  });
+
+  it('leaves the sheet open for what takes the key: a suggestion list, a question, an input method, the host', () => {
+    const field = { value: [], onChange: () => {}, name: 'tags', onBlur: () => {} };
+    mount(h(Own, { title: 'A' },
+      h(TagInput as any, { field, config: { name: 'tags', label: 'Tags', options: [{ label: 'rock', value: 'rock' }] }, context: { mode: 'form' } }),
+      h(SelectionBar, { count: 3, operations: [{ name: 'rm', label: 'Delete', confirmWithCount: true }], onRun: () => {} } as any),
+      h('input', { id: 'own', onKeyDown: (e: React.KeyboardEvent) => e.preventDefault() })));
+    const input = at('[data-zodal-tags] input');
+    act(() => { input.focus(); input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })); });
+    expect(input.getAttribute('aria-expanded')).toBe('true');
+    escape({}, input);
+    expect([input.getAttribute('aria-expanded'), titles()]).toEqual(['false', ['A']]);
+    click(at('[data-action=rm] button'));
+    escape({}, at('[data-role=cancel]'));
+    expect([at('[data-role=cancel]'), titles()]).toEqual([null, ['A']]);
+    escape({}, at('#own'));
+    escape({ isComposing: true }, input);
+    expect(titles()).toEqual(['A']);
+    escape({}, input);
+    expect(titles()).toEqual([]);
+  });
+
+  it('is for a dialog or a menu over the sheet, and in it, not for the dialog that opened it', () => {
+    mount(h('div', null, h('div', { role: 'dialog' }, h('button', { id: 'opener' })), h('div', { role: 'dialog' }, h('button', { id: 'over' })),
+      h(Own, { title: 'A', open: false }, h('dialog', { open: true }, h('button', { id: 'native' })), h('div', { role: 'listbox', tabIndex: 0, id: 'list' }))));
+    const show = () => { at('#opener').focus(); if (!titles().length) click(at('#openA')); };
+    for (const [id, left] of [['#over', ['A']], ['#native', ['A']], ['#opener', []], ['#list', []]] as const) {
+      show();
+      escape({}, at(id));
+      expect([id, titles()]).toEqual([id, left]);
+    }
+  });
+
+  it('stays closed when it is rendered in the row that opens it', () => {
+    const Row = () => {
+      const [open, setOpen] = React.useState(false);
+      return h('div', { id: 'row', onClick: () => setOpen(true) }, 'row', h(Sheet, { open, title: 'A', onClose: () => setOpen(false) }));
+    };
+    mount(h(Row));
+    for (const way of ['[data-role=scrim]', '[aria-label=Close]']) {
+      click(at('#row'));
+      click(at(way));
+      expect([way, titles()]).toEqual([way, []]);
+    }
+  });
+
+  it('is heard in the document of its container too', () => {
+    const frame = document.body.appendChild(document.createElement('iframe'));
+    let closed = 0;
+    mount(h(Sheet, { open: true, title: 'A', container: frame.contentDocument!.body, onClose: () => { closed++; } }));
+    escape({}, frame.contentDocument!.querySelector('[role=dialog]')!);
+    escape({}, document.body);
+    expect(closed).toBe(2);
+    act(() => root!.unmount());
+    root = undefined;
+    frame.remove();
   });
 });
 

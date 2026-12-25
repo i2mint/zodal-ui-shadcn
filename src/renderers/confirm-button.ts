@@ -5,7 +5,7 @@
  * The ask is not a press that runs work, so it stays outside `usePress` (its feedback is the
  * label changing at once); only the confirmed action goes through `usePress`. The Confirm button
  * ignores clicks that arrive right after the ask ({@link ASK_GUARD_MS}), so a double-click cannot
- * ask and confirm in one gesture. Escape cancels.
+ * ask and confirm in one gesture. Escape cancels, and is then taken: a sheet around it stays open.
  */
 
 import React from 'react';
@@ -52,7 +52,7 @@ export function ConfirmButton({ label, confirmText, run, role, className = '', d
       onClick: () => { askedAt.current = now(); setAsking(true); },
     }, label);
   }
-  return h('span', { className: 'inline-flex items-center gap-1', onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Escape') setAsking(false); } },
+  return h('span', { className: 'inline-flex items-center gap-1', onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); setAsking(false); } } },
     h(PressButton, { label: confirmText, run: confirmed, role, className }),
     h('button', { type: 'button', 'data-role': 'cancel', style: tap, className: `${PRESS_CLASS} min-h-9 rounded px-2 text-sm underline`, onClick: () => setAsking(false) }, 'Cancel'));
 }

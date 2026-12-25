@@ -1,7 +1,7 @@
 /** The page of sheet.browser.mjs: a long page with a Sheet over it, whose kind `window.open_(kind)` says (words of it: bottom, side, long, drags, frame, keys, odd). */
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import { IconButton, MenuItem, RowMenu, Sheet } from '../../src/index.js';
+import { IconButton, MenuItem, RowMenu, Sheet, TagInput } from '../../src/index.js';
 
 const h = React.createElement;
 const lines = (n: number, of: string) => Array.from({ length: n }, (_, i) => h('p', { key: i, style: { margin: 0, height: 40 } }, `${of} ${i}`));
@@ -50,4 +50,21 @@ function Host() {
   useLockBodyScroll(React.useEffect, shown === 'dialog that locks late');
   return h(Sheet, { open: shown === 'sheet', title: 'Host', onClose: () => setShown('') });
 }
-createRoot(document.getElementById('root')!).render(h(React.Fragment, null, h(Page), h(Host)));
+/** A sheet with a state of its own, opened by `window.openSheet_(title)`, as an app nests them. */
+function Own({ title, children }: { title: string; children?: React.ReactNode }) {
+  const [isOpen, setOpen] = React.useState(false);
+  ((window as any).sheets_ ??= {})[title] = setOpen;
+  return h(Sheet, { open: isOpen, title, placement: 'side', onClose: () => setOpen(false) }, children);
+}
+(window as any).openSheet_ = (title: string) => (window as any).sheets_[title](true);
+
+/** What Escape may be for: a sheet in a sheet, a suggestion list and a native dialog in one, and a native dialog over one. */
+function Layers() {
+  const [tags, setTags] = React.useState<unknown[]>([]);
+  return h(React.Fragment, null,
+    h(Own, { title: 'outer' },
+      h(TagInput as any, { field: { value: tags, onChange: setTags, name: 'tags', onBlur() {} }, config: { name: 'tags', label: 'Tags', options: [{ label: 'rock', value: 'rock' }] }, context: { mode: 'form' } }),
+      h('dialog', { id: 'native-in' }, h('input')), h(Own, { title: 'inner' })),
+    h('dialog', { id: 'native-over' }, h('input')));
+}
+createRoot(document.getElementById('root')!).render(h(React.Fragment, null, h(Page), h(Host), h(Layers)));

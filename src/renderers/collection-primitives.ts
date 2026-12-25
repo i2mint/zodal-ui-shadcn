@@ -14,6 +14,7 @@ import { createPortal } from 'react-dom';
 import { usePress, PressIndicator, PRESS_CLASS } from '../press.js';
 import { useTap, ConfirmButton } from './confirm-button.js';
 import { RowMenu, type RowMenuProps } from './row-menu.js';
+import { closeOnEscape } from './sheet-escape.js';
 import { focusedElement, keepFocus } from './sheet-focus.js';
 import { holdPage, listenToTouch } from './sheet-touch.js';
 
@@ -267,12 +268,16 @@ function useNarrow(): boolean {
   return narrow;
 }
 
+/** The sheet around, for one that is rendered in it. */
+const ParentSheet = React.createContext<React.RefObject<HTMLElement | null> | null>(null);
+
 /**
  * A bottom sheet on narrow widths and a side panel on wide ones. Title and grabber; closes on a
- * scrim tap, a downward swipe from the panel's top (it follows the finger), or Escape; scrolls
- * inside itself; mounted in a portal so it renders above sticky bars. The page behind does not
- * scroll while it is open. It takes the focus when it opens (a child with `autoFocus` keeps it), Tab
- * stays inside, and the focus goes back to what opened it: so open it from a press, not from the focus of a
+ * scrim tap, a downward swipe from the panel's top (it follows the finger), or Escape (the sheet opened
+ * last, unless something in it or over it takes the key with `preventDefault`); scrolls inside itself;
+ * mounted in a portal so it renders above sticky bars. The page behind does not scroll while it is open, and a click
+ * in it is not one on the row or the card that it is rendered in.
+ * It takes the focus when it opens (a child with `autoFocus` keeps it), Tab stays inside, and the focus goes back to what opened it: so open it from a press, not from the focus of a
  * field, which would open it again. What opened it is what had the focus then: Safari does not focus a button
  * that is pressed with a mouse, so there the button must focus itself first. A Tab that comes from the browser's
  * own bars may go to the page behind, until it reaches the sheet. Put the generated filter config inside it.
@@ -280,6 +285,7 @@ function useNarrow(): boolean {
 export function Sheet({ open, onClose, title, children, placement = 'auto', container }: SheetProps) {
   const narrow = useNarrow();
   const rootRef = React.useRef<HTMLDivElement>(null);
+  const parentRef = React.useContext(ParentSheet);
   const panelRef = React.useRef<HTMLDivElement>(null);
   const headRef = React.useRef<HTMLDivElement>(null);
   const grabberRef = React.useRef<HTMLDivElement>(null);
@@ -288,12 +294,8 @@ export function Sheet({ open, onClose, title, children, placement = 'auto', cont
   // Read while rendering: a child with `autoFocus` has the focus before any effect runs.
   const opener = React.useMemo(() => (open ? focusedElement() : null), [open]);
   React.useEffect(() => (open && panelRef.current ? keepFocus(panelRef.current, opener) : undefined), [open, opener, container]);
-  React.useEffect(() => {
-    if (!open) return;
-    const on = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    document.addEventListener('keydown', on);
-    return () => document.removeEventListener('keydown', on);
-  }, [open, onClose]);
+  // Not again for a new `onClose`: the order of these calls says which sheet is on top.
+  React.useEffect(() => (open && rootRef.current ? closeOnEscape(rootRef.current, parentRef?.current ?? null, () => close.current()) : undefined), [open]);
   const bottom = placement === 'bottom' || (placement === 'auto' && narrow);
   React.useEffect(() => { close.current = onClose; });
   // Held in an effect, after a dialog of the host that closes as this opens has let go; let go in a layout effect, so
@@ -324,9 +326,9 @@ export function Sheet({ open, onClose, title, children, placement = 'auto', cont
     h('div', { 'data-role': 'body', className: 'overflow-y-auto px-4 pb-4' }, children));
   /** On each side of the panel, a stop where `keepFocus` catches a Tab that leaves it. */
   const guard = () => h('span', { tabIndex: 0, 'data-role': 'focus-guard', className: 'pointer-events-none fixed outline-none' });
-  return createPortal(
-    h('div', { ref: rootRef, className: 'fixed inset-0 z-50', 'data-zodal-sheet-root': '' },
+  return h(ParentSheet.Provider, { value: rootRef }, createPortal(
+    h('div', { ref: rootRef, className: 'fixed inset-0 z-50', 'data-zodal-sheet-root': '', onClick: (e: React.MouseEvent) => e.stopPropagation() }, // React's bubbling passes a portal
       h('div', { 'data-role': 'scrim', className: 'absolute inset-0 bg-foreground/40', onClick: onClose }),
       guard(), panel, guard()),
-    container ?? document.body);
+    container ?? document.body));
 }
