@@ -4,9 +4,9 @@
  *
  * The browser decides where Tab goes; what is caught is only the way out, at a guard before and after the
  * panel or on the page behind ({@link keepFocus}). So which control comes next has to be known only at the two
- * ends ({@link wrapFocus}). What the host focuses itself is meant, and so is Tab from there; a dialog or a menu
- * above the sheet keeps its own focus. A Tab from the browser's own bars is not seen: it may go through the page
- * behind until it comes to a guard.
+ * ends ({@link wrapFocus}). What the host focuses itself is meant (but not what a menu or dialog that the sheet was
+ * opened from focuses as it goes away), and so is Tab from there; a dialog or a menu above the sheet keeps its own
+ * focus. A Tab from the browser's own bars is not seen: it may go through the page behind until it comes to a guard.
  */
 import { activeIn, holds, isHostOf, upFrom } from './dom-trees.js';
 
@@ -90,12 +90,17 @@ export function keepFocus(panel: HTMLElement, opener: HTMLElement | null): () =>
   const doc = panel.ownerDocument;
   // What opened it may have gone at once with a dialog of the host, which gave the focus back: to what has it now.
   const now = focusedElement();
-  const back = stillThere(opener) ?? (now && !holds(root, now) ? now : openers.get(root) ?? opener);
+  let back = stillThere(opener) ?? (now && !isFree(now.ownerDocument) && !holds(root, now) ? now : openers.get(root) ?? opener);
   openers.set(root, back);
   /** The end of the panel at which a Tab that is being pressed goes on. */
   let end: 'first' | 'last' | undefined;
-  const onKey = (e: KeyboardEvent) => { end = e.type === 'keydown' && e.key === 'Tab' ? (e.shiftKey ? 'last' : 'first') : undefined; };
-  const onOther = () => { end = undefined; }; // a press, or the keyboard goes to an iframe or another window, which get the keyup
+  /** Whether nothing was pressed since the sheet opened. */
+  let isNew = true;
+  const onKey = (e: KeyboardEvent) => {
+    if (e.type === 'keydown') isNew = false; // the keyup may be that of the key that opened it
+    end = e.type === 'keydown' && e.key === 'Tab' ? (e.shiftKey ? 'last' : 'first') : undefined;
+  };
+  const onOther = () => { end = undefined; isNew = false; }; // a press, or the keyboard goes to an iframe or another window, which get the keyup
   const onGuard = (e: Event) => {
     const near = e.target === panel.previousElementSibling ? 'first' : e.target === panel.nextElementSibling ? 'last' : undefined;
     if (!near) return;
@@ -106,8 +111,17 @@ export function keepFocus(panel: HTMLElement, opener: HTMLElement | null): () =>
   const onFocus = (e: FocusEvent) => {
     const from = e.relatedTarget as Element | null;
     const isLeaving = !from || root.contains(from) || isHostOf(from, root);
-    if (!end || !isLeaving || root.contains(activeIn(panel)) || isAbove(root, e.composedPath()[0] as Node)) return;
+    const target = e.composedPath()[0] as HTMLElement;
+    if (!isLeaving || root.contains(activeIn(panel)) || isAbove(root, target)) return;
     if (doc.activeElement && isAbove(root, doc.activeElement)) return; // a sheet above has brought it back to itself
+    if (isNew && !back?.isConnected) {
+      // The menu or dialog that it was opened from has gone, and gives the focus back a moment later (Radix does).
+      isNew = false;
+      openers.set(root, back = target); // that is where it goes when the sheet closes
+      (from && root.contains(from) ? from as HTMLElement : panel).focus({ preventScroll: true });
+      return;
+    }
+    if (!end) return;
     const to = end;
     end = undefined; // once for a press: a focus trap around the opener may take it back, and is not fought over
     wrapFocus(panel, to);

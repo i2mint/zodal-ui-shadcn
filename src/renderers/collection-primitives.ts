@@ -276,9 +276,9 @@ const ParentSheet = React.createContext<React.RefObject<HTMLElement | null> | nu
  * scrim tap, a downward swipe from the panel's top (it follows the finger), or Escape (the sheet opened
  * last, unless something in it or over it takes the key with `preventDefault`); scrolls inside itself;
  * mounted in a portal so it renders above sticky bars. The page behind does not scroll while it is open, and a click
- * in it is not one on the row or the card that it is rendered in.
- * It takes the focus when it opens (a child with `autoFocus` keeps it), Tab stays inside, and the focus goes back to what opened it: so open it from a press, not from the focus of a
- * field, which would open it again. What opened it is what had the focus then: Safari does not focus a button
+ * in it is not one on the row or the card that it is rendered in. It takes the focus when it opens (a child with
+ * `autoFocus` keeps it), Tab stays inside, and the focus goes back to what opened it, or to what a menu that it was
+ * opened from gives it back to: so open it from a press, not from the focus of a field, which would open it again. What opened it is what had the focus then: Safari does not focus a button
  * that is pressed with a mouse, so there the button must focus itself first. A Tab that comes from the browser's
  * own bars may go to the page behind, until it reaches the sheet. Put the generated filter config inside it.
  */

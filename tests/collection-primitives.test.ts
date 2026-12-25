@@ -442,6 +442,32 @@ describe('Sheet and the focus (#79)', () => {
     expect(active().id).toBe('above');
   });
 
+  /** As Radix's menus and dialogs do: when it goes, it gives the focus back a moment later. */
+  const LateMenu = ({ onPick }: { onPick: () => void }) => {
+    React.useEffect(() => () => { setTimeout(() => document.getElementById('trigger')?.focus()); }, []);
+    return h('div', { role: 'menu' }, h('button', { id: 'item', onClick: onPick }));
+  };
+  it.each([[false, 0], [true, 0], [false, 30]])('comes back when the menu it was opened from gives it to the page behind, a moment later (autoFocus: %s, menu gone after %s ms)', async (autoFocus, exit) => {
+    const App = () => {
+      const [menu, setMenu] = React.useState(true);
+      const [open, setOpen] = React.useState(false);
+      const pick = () => { setOpen(true); if (exit) setTimeout(() => setMenu(false), exit); else setMenu(false); };
+      return h('div', null, h('button', { id: 'trigger' }), h('button', { id: 'behind' }), menu ? h(LateMenu, { onPick: pick }) : null,
+        h(Sheet, { open, title: 'T', onClose: () => setOpen(false) }, h('input', { id: 'in', autoFocus })));
+    };
+    mount(h(App));
+    focus('#item');
+    click(at('#item'));
+    key('Enter', {}, 'keyup'); // of the key that picked it
+    for (const ms of [exit + 5, 5]) await act(() => new Promise((done) => { setTimeout(done, ms); })); // React draws at the end of each
+    expect(active()).toBe(at(autoFocus ? '#in' : '[role=dialog]'));
+    focus('#behind'); // only once: the host may mean it
+    expect(active().id).toBe('behind');
+    focus('#in');
+    click(at('[aria-label=Close]'));
+    expect(active().id).toBe('trigger');
+  });
+
   it('is left in a sheet above that is open from the start', () => {
     mount(h(Sheet, { open: true, title: 'A', onClose: () => {} }, h(Sheet, { open: true, title: 'B', onClose: () => {} })));
     expect(active().querySelector('h2')!.textContent).toBe('B');

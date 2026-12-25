@@ -1,6 +1,7 @@
 /** The page of sheet.browser.mjs: a long page with a Sheet over it, whose kind `window.open_(kind)` says (words of it: bottom, side, long, drags, frame, keys, odd). */
 import React from 'react';
 import { createRoot } from 'react-dom/client';
+import { FocusScope } from '@radix-ui/react-focus-scope';
 import { IconButton, MenuItem, RowMenu, Sheet, TagInput } from '../../src/index.js';
 
 const h = React.createElement;
@@ -67,4 +68,12 @@ function Layers() {
       h('dialog', { id: 'native-in' }, h('input')), h(Own, { title: 'inner' })),
     h('dialog', { id: 'native-over' }, h('input')));
 }
-createRoot(document.getElementById('root')!).render(h(React.Fragment, null, h(Page), h(Host), h(Layers)));
+/** A menu on Radix's own focus scope, which gives the focus back a moment after it has gone; its item opens a sheet. */
+function RadixMenu() {
+  const [isMenu, setMenu] = React.useState(false);
+  const [isOpen, setOpen] = React.useState(false);
+  return h(React.Fragment, null, h('button', { id: 'radix', onClick: () => setMenu(true) }, 'Menu'),
+    isMenu ? h(FocusScope, { trapped: true, role: 'menu' } as any, h('button', { id: 'filter', onClick: () => { setMenu(false); setOpen(true); } }, 'Filter')) : null,
+    h(Sheet, { open: isOpen, title: 'from Radix', placement: 'side', onClose: () => setOpen(false) }, h('input')));
+}
+createRoot(document.getElementById('root')!).render(h(React.Fragment, null, h(Page), h(Host), h(Layers), h(RadixMenu)));
