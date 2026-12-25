@@ -12,7 +12,7 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { usePress, PressIndicator, PRESS_CLASS } from '../press.js';
-import { useTap, ConfirmButton } from './confirm-button.js';
+import { useTap, useBrowserLayoutEffect, ConfirmButton } from './confirm-button.js';
 import { RowMenu, type RowMenuProps } from './row-menu.js';
 import { closeOnEscape, putOnTop } from './sheet-escape.js';
 import { focusedElement, keepFocus } from './sheet-focus.js';
@@ -239,9 +239,6 @@ export function SelectionBar({ count, operations, onRun, onClose, selectAll = []
     }),
     h(MoreMenu, { items: menuItems, menuProps, onPick: pick }));
 }
-
-/** React 18 warns of a layout effect on a server, where there is none. */
-const useBrowserLayoutEffect = typeof document === 'undefined' ? React.useEffect : React.useLayoutEffect;
 
 export interface SheetProps {
   open: boolean;

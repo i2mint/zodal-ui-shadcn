@@ -54,6 +54,9 @@ function isTaken(e: KeyboardEvent): boolean {
   return early ? early.isTaken || layered.has(e) : e.defaultPrevented;
 }
 
+/** The keys that nothing had taken as they left the page's elements: what refuses one after that is a shortcut of the whole page. */
+const free = new WeakSet<Event>();
+
 /** Call `close` for each Escape that is for `sheet`, until the function returned is called. */
 export function closeOnEscape(sheet: SheetRef, close: () => void): () => void {
   /** Heard before any other listener. */
@@ -64,7 +67,8 @@ export function closeOnEscape(sheet: SheetRef, close: () => void): () => void {
     const root = sheet.current;
     // Held down, or for the input method, whose list of candidates it closes (229: Safari, as that ends).
     if (e.key !== 'Escape' || e.repeat || e.isComposing || e.keyCode === 229) return;
-    if (!root || topSheet() !== sheet || isTaken(e) || isForLayerOver(root, e.composedPath()[0] as Node)) return;
+    if (!root || topSheet() !== sheet || (isTaken(e) && !free.has(e)) || isForLayerOver(root, e.composedPath()[0] as Node)) return;
+    free.delete(e);
     e.preventDefault(); // the sheet below hears it next, when this one may be gone
     close();
   };
@@ -74,6 +78,7 @@ export function closeOnEscape(sheet: SheetRef, close: () => void): () => void {
     doc.defaultView?.addEventListener('keydown', onFirst, { capture: true, signal: stop.signal });
     // A function of its own for each sheet: one that is shared is added once, and goes with the first that closes.
     doc.documentElement.addEventListener('keydown', (e) => watch(e), { capture: true, signal: stop.signal });
+    doc.documentElement.addEventListener('keydown', (e) => { if (!isTaken(e)) free.add(e); }, { signal: stop.signal });
     doc.addEventListener('keydown', onKey, { signal: stop.signal });
   }
   return () => stop.abort();

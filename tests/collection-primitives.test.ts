@@ -375,6 +375,20 @@ describe('Sheet and Escape (#82)', () => {
     expect(closed).toBe(1);
   });
 
+  it('closes one of two, also when a shortcut of the whole page takes the key', () => {
+    const clear = (e: KeyboardEvent) => { if (e.key === 'Escape') e.preventDefault(); };
+    document.addEventListener('keydown', clear);
+    mount(h(Own, { title: 'A', open: false }, h('input', { id: 'own', onKeyDown: (e: React.KeyboardEvent) => e.preventDefault() }), h(Own, { title: 'B', open: false })));
+    for (const id of ['#openA', '#openB']) click(at(id));
+    escape();
+    expect(titles()).toEqual(['A']);
+    escape({}, at('#own'));
+    expect(titles()).toEqual(['A']);
+    escape();
+    expect(titles()).toEqual([]);
+    document.removeEventListener('keydown', clear);
+  });
+
   it('is not for a sheet that a Suspense hides', () => {
     const never = new Promise<void>(() => {});
     const Rows = ({ waits }: { waits: boolean }) => { if (waits) throw never; return null; };
@@ -421,6 +435,16 @@ describe('Sheet and Escape (#82)', () => {
       expect(focused()).toBe(to);
     }
     expect(runs).toBe(2);
+    // What `run` draws has `autoFocus`, and stands before the button.
+    const App = () => {
+      const [isDone, setDone] = React.useState(false);
+      return h('div', null, isDone ? h('input', { id: 'reason', autoFocus: true }) : null, h(ConfirmButton, { label: 'Delete', confirmText: 'Delete 3?', role: 'rm', run: () => setDone(true), now: () => now }));
+    };
+    act(() => root!.render(h(App)));
+    ask();
+    now += 1000;
+    ask();
+    expect(focused()).toBe('reason');
   });
 
   it('still closes, and in the same order, when its container changes', () => {
