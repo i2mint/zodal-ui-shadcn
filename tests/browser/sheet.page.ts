@@ -30,4 +30,23 @@ function Page() {
       ] : null,
       lines(kind.endsWith('long') ? 60 : 3, 'line')));
 }
-createRoot(document.getElementById('root')!).render(h(Page));
+
+/** The well-known hook: locks the page in a layout effect, and puts back what it found; `linger` ms after, as a dialog that fades out. */
+function useLockBodyScroll(on: boolean, linger = 0) {
+  React.useLayoutEffect(() => {
+    if (!on) return;
+    const found = getComputedStyle(document.body).overflow;
+    document.body.style.overflow = 'hidden';
+    const release = () => { document.body.style.overflow = found; };
+    return () => { if (linger) setTimeout(release, linger); else release(); };
+  }, [on]);
+}
+
+/** A dialog of the host and a sheet, each opened by the other as it closes. */
+function Host() {
+  const [shown, setShown] = React.useState('');
+  (window as any).show_ = setShown;
+  useLockBodyScroll(shown.startsWith('dialog'), shown === 'dialog that fades' ? 60 : 0);
+  return h(Sheet, { open: shown === 'sheet', title: 'Host', onClose: () => setShown('') });
+}
+createRoot(document.getElementById('root')!).render(h(React.Fragment, null, h(Page), h(Host)));

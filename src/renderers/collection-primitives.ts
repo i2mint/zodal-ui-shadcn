@@ -293,7 +293,8 @@ export function Sheet({ open, onClose, title, children, placement = 'auto', cont
   }, [open, onClose]);
   const bottom = placement === 'bottom' || (placement === 'auto' && narrow);
   React.useEffect(() => { close.current = onClose; });
-  React.useEffect(() => (open && rootRef.current ? holdPage(rootRef.current.ownerDocument) : undefined), [open]);
+  // A layout effect: a dialog of the host that opens as this closes must find the page as it was, not held.
+  React.useLayoutEffect(() => (open && rootRef.current ? holdPage(rootRef.current.ownerDocument) : undefined), [open]);
   React.useEffect(() => {
     if (!open || !rootRef.current || !panelRef.current) return;
     return listenToTouch({ root: rootRef.current, panel: panelRef.current, head: bottom ? headRef.current : null, grabber: grabberRef.current, onClose: () => close.current() });

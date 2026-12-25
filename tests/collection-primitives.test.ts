@@ -132,6 +132,27 @@ describe('Sheet', () => {
     expect(html.style.overflow).toBe('clip');
     html.style.overflow = '';
   });
+  it('leaves the page to a host dialog that closes while the sheet opens, or opens while it closes', () => {
+    const { style } = document.documentElement;
+    /** A dialog of the host that locks the page: in a layout effect, and puts back what it found. */
+    const Dialog = () => {
+      React.useLayoutEffect(() => {
+        const found = getComputedStyle(document.documentElement).overflow;
+        style.overflow = 'hidden';
+        return () => { style.overflow = found; };
+      }, []);
+      return null;
+    };
+    const page = (sheet: boolean, dialog: boolean) => h('div', null, h(Sheet, { open: sheet, title: 'A', onClose: () => {} }), dialog && h(Dialog));
+    style.overflow = 'visible';
+    for (const steps of [[page(false, true), page(true, true), page(true, false), page(false, false)], [page(true, false), page(false, true), page(false, false)]]) {
+      const seen = steps.map((step, i) => { if (i === 0) mount(step); else act(() => root!.render(step)); return style.overflow; });
+      expect(seen.at(-1)).toBe('visible');
+      act(() => root!.unmount());
+      root = undefined;
+    }
+    style.overflow = '';
+  });
   it('refuses the move of a finger that would scroll the page, and follows one that pulls it down (#75)', () => {
     let closed = 0;
     const sheet = (placement: 'bottom' | 'side') => h(Sheet, { open: true, title: 'T', placement, onClose: () => { closed++; } }, h('p', null, 'text'), h('input', { type: 'range' }));
