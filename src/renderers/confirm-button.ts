@@ -5,7 +5,8 @@
  * The ask is not a press that runs work, so it stays outside `usePress` (its feedback is the
  * label changing at once); only the confirmed action goes through `usePress`. The Confirm button
  * ignores clicks that arrive right after the ask ({@link ASK_GUARD_MS}), so a double-click cannot
- * ask and confirm in one gesture. Escape cancels, and is then taken: a sheet around it stays open.
+ * ask and confirm in one gesture. Cancel has the focus while it asks, and the button has it again after. Escape
+ * cancels, and is then taken: a sheet around it stays open.
  */
 
 import React from 'react';
@@ -39,6 +40,7 @@ export function ConfirmButton({ label, confirmText, run, role, className = '', d
   label: string; confirmText?: string; run: () => unknown; role: string; className?: string; disabled?: boolean; describedBy?: string; now?: () => number;
 }) {
   const [asking, setAsking] = React.useState(false);
+  const hasAsked = React.useRef(false);
   const askedAt = React.useRef(0);
   const tap = useTap();
   const confirmed = () => { if (now() - askedAt.current < ASK_GUARD_MS) return undefined; setAsking(false); return run(); };
@@ -49,10 +51,10 @@ export function ConfirmButton({ label, confirmText, run, role, className = '', d
   if (!asking) {
     return h('button', {
       type: 'button', 'data-role': role, 'aria-describedby': describedBy, style: tap, className: `${PRESS_CLASS} min-h-9 rounded border px-3 text-sm hover:bg-muted ${className}`,
-      onClick: () => { askedAt.current = now(); setAsking(true); },
+      autoFocus: hasAsked.current, onClick: () => { askedAt.current = now(); hasAsked.current = true; setAsking(true); },
     }, label);
   }
   return h('span', { className: 'inline-flex items-center gap-1', onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); setAsking(false); } } },
     h(PressButton, { label: confirmText, run: confirmed, role, className }),
-    h('button', { type: 'button', 'data-role': 'cancel', style: tap, className: `${PRESS_CLASS} min-h-9 rounded px-2 text-sm underline`, onClick: () => setAsking(false) }, 'Cancel'));
+    h('button', { type: 'button', 'data-role': 'cancel', autoFocus: true, style: tap, className: `${PRESS_CLASS} min-h-9 rounded px-2 text-sm underline`, onClick: () => setAsking(false) }, 'Cancel'));
 }

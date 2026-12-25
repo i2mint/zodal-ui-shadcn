@@ -14,7 +14,7 @@ import { createPortal } from 'react-dom';
 import { usePress, PressIndicator, PRESS_CLASS } from '../press.js';
 import { useTap, ConfirmButton } from './confirm-button.js';
 import { RowMenu, type RowMenuProps } from './row-menu.js';
-import { closeOnEscape } from './sheet-escape.js';
+import { closeOnEscape, putOnTop } from './sheet-escape.js';
 import { focusedElement, keepFocus } from './sheet-focus.js';
 import { holdPage, listenToTouch } from './sheet-touch.js';
 
@@ -268,15 +268,24 @@ function useNarrow(): boolean {
   return narrow;
 }
 
-/** The sheet around, for one that is rendered in it. */
-const ParentSheet = React.createContext<React.RefObject<HTMLElement | null> | null>(null);
+type SheetRoot = React.RefObject<HTMLElement | null>;
+let parentSheet: React.Context<SheetRoot | null> | undefined;
+/** The sheet around, for one that is rendered in it. Made when a sheet needs it: React has no `createContext` where Server Components import this module. */
+const getParentSheet = () => (parentSheet ??= React.createContext<SheetRoot | null>(null));
+
+/** Stop `e` on its way through the components, which leads out of a portal; the page's own listeners still hear it. */
+const stopInReact = (e: React.SyntheticEvent) => { e.isPropagationStopped = () => true; };
+/** Escape and Tab go on, and so does a key with a modifier (a command palette's Cmd+K). */
+const stopOwnKey = (e: React.KeyboardEvent) => {
+  if (e.key !== 'Escape' && e.key !== 'Tab' && !e.metaKey && !e.ctrlKey && !e.altKey) stopInReact(e);
+};
 
 /**
  * A bottom sheet on narrow widths and a side panel on wide ones. Title and grabber; closes on a
  * scrim tap, a downward swipe from the panel's top (it follows the finger), or Escape (the sheet opened
  * last, unless something in it or over it takes the key with `preventDefault`); scrolls inside itself;
  * mounted in a portal so it renders above sticky bars. The page behind does not scroll while it is open, and a click
- * in it is not one on the row or the card that it is rendered in. It takes the focus when it opens (a child with
+ * or a key in it is not one on the row or the card that it is rendered in. It takes the focus when it opens (a child with
  * `autoFocus` keeps it), Tab stays inside, and the focus goes back to what opened it, or to what a menu that it was
  * opened from gives it back to: so open it from a press, not from the focus of a field, which would open it again. What opened it is what had the focus then: Safari does not focus a button
  * that is pressed with a mouse, so there the button must focus itself first. A Tab that comes from the browser's
@@ -285,6 +294,7 @@ const ParentSheet = React.createContext<React.RefObject<HTMLElement | null> | nu
 export function Sheet({ open, onClose, title, children, placement = 'auto', container }: SheetProps) {
   const narrow = useNarrow();
   const rootRef = React.useRef<HTMLDivElement>(null);
+  const ParentSheet = getParentSheet();
   const parentRef = React.useContext(ParentSheet);
   const panelRef = React.useRef<HTMLDivElement>(null);
   const headRef = React.useRef<HTMLDivElement>(null);
@@ -294,8 +304,9 @@ export function Sheet({ open, onClose, title, children, placement = 'auto', cont
   // Read while rendering: a child with `autoFocus` has the focus before any effect runs.
   const opener = React.useMemo(() => (open ? focusedElement() : null), [open]);
   React.useEffect(() => (open && panelRef.current ? keepFocus(panelRef.current, opener) : undefined), [open, opener, container]);
-  // Not again for a new `onClose`: the order of these calls says which sheet is on top.
-  React.useEffect(() => (open && rootRef.current ? closeOnEscape(rootRef.current, parentRef?.current ?? null, () => close.current()) : undefined), [open]);
+  // Not again for a new `onClose` or `container`: the order of these calls says which sheet is on top.
+  React.useEffect(() => (open ? putOnTop(rootRef, parentRef) : undefined), [open]);
+  React.useEffect(() => (open ? closeOnEscape(rootRef, () => close.current()) : undefined), [open, container]);
   const bottom = placement === 'bottom' || (placement === 'auto' && narrow);
   React.useEffect(() => { close.current = onClose; });
   // Held in an effect, after a dialog of the host that closes as this opens has let go; let go in a layout effect, so
@@ -304,11 +315,11 @@ export function Sheet({ open, onClose, title, children, placement = 'auto', cont
   const release = React.useRef<(() => void) | undefined>(undefined);
   const wasHeld = React.useRef(false);
   const [shows, holdAgain] = React.useReducer((n: number) => n + 1, 0);
-  React.useEffect(() => { if (open && rootRef.current) release.current ??= holdPage(rootRef.current.ownerDocument); }, [open, shows]);
+  React.useEffect(() => { if (open && rootRef.current) release.current ??= holdPage(rootRef.current.ownerDocument); }, [open, shows, container]);
   useBrowserLayoutEffect(() => {
     if (wasHeld.current && open) holdAgain();
     return () => { wasHeld.current = !!release.current; release.current?.(); release.current = undefined; };
-  }, [open]);
+  }, [open, container]);
   React.useEffect(() => {
     if (!open || !rootRef.current || !panelRef.current) return;
     return listenToTouch({ root: rootRef.current, panel: panelRef.current, head: bottom ? headRef.current : null, grabber: grabberRef.current, onClose: () => close.current() });
@@ -327,7 +338,7 @@ export function Sheet({ open, onClose, title, children, placement = 'auto', cont
   /** On each side of the panel, a stop where `keepFocus` catches a Tab that leaves it. */
   const guard = () => h('span', { tabIndex: 0, 'data-role': 'focus-guard', className: 'pointer-events-none fixed outline-none' });
   return h(ParentSheet.Provider, { value: rootRef }, createPortal(
-    h('div', { ref: rootRef, className: 'fixed inset-0 z-50', 'data-zodal-sheet-root': '', onClick: (e: React.MouseEvent) => e.stopPropagation() }, // React's bubbling passes a portal
+    h('div', { ref: rootRef, className: 'fixed inset-0 z-50', 'data-zodal-sheet-root': '', onClick: stopInReact, onKeyDown: stopOwnKey },
       h('div', { 'data-role': 'scrim', className: 'absolute inset-0 bg-foreground/40', onClick: onClose }),
       guard(), panel, guard()),
     container ?? document.body));

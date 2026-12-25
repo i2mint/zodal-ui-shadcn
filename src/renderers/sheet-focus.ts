@@ -71,13 +71,30 @@ function isAbove(root: Element, node: Node, layers = ABOVE): boolean {
   return [...upFrom(node)].some((at) => matches(at, layers) && !holds(at, root) && !(from && holds(at, from)));
 }
 
+/** What closes on Escape. */
+const LAYERS = 'dialog, [popover], [role=dialog], [role=alertdialog], [role=menu], [role=listbox]';
+
+/** Whether a native popover that Escape closes is open: it is over every sheet, wherever the focus is. */
+function hasPopover(root: Element): boolean {
+  if (typeof CSS === 'undefined' || !CSS.supports?.('selector(:popover-open)')) return false;
+  return [...root.ownerDocument.querySelectorAll(':popover-open:not([popover=manual])')].some((el) => !holds(el, root));
+}
+
+/** Whether a dialog, a menu or the like was put in the page after the sheet `root`, whatever has the focus. */
+export function isUnderLayer(root: Element): boolean {
+  return [...root.ownerDocument.querySelectorAll(`${LAYERS}, [role=tooltip]`)].some((el) =>
+    root.compareDocumentPosition(el) === Node.DOCUMENT_POSITION_FOLLOWING && !el.closest(SHEET) &&
+    (el.checkVisibility?.() ?? true) && isAbove(root, el, `${LAYERS}, [role=tooltip]`));
+}
+
 /** Whether a key pressed at `node` is for a dialog or a menu over the sheet `root`, or in it: a native one closes on Escape by itself. */
 export function isForLayerOver(root: Element, node: Node): boolean {
+  if (hasPopover(root)) return true;
   const path = [...upFrom(node)];
   const at = path.indexOf(root);
   if (at >= 0) return path.slice(0, at).some((inner) => matches(inner, 'dialog, [popover]:not([popover=manual])'));
   if (path.some((outer) => matches(outer, SHEET))) return false; // which of two sheets is above is known by when they opened
-  return isAbove(root, node, 'dialog, [popover], [role=dialog], [role=alertdialog], [role=menu], [role=listbox]');
+  return isAbove(root, node, LAYERS);
 }
 
 /**
@@ -94,6 +111,8 @@ export function keepFocus(panel: HTMLElement, opener: HTMLElement | null): () =>
   openers.set(root, back);
   /** The end of the panel at which a Tab that is being pressed goes on. */
   let end: 'first' | 'last' | undefined;
+  /** Whether it was opened from a menu or a dialog, whose way of closing may move the focus. */
+  const isFromLayer = [...upFrom(opener)].some((at) => matches(at, ABOVE));
   /** Whether nothing was pressed since the sheet opened. */
   let isNew = true;
   const onKey = (e: KeyboardEvent) => {
@@ -114,7 +133,7 @@ export function keepFocus(panel: HTMLElement, opener: HTMLElement | null): () =>
     const target = e.composedPath()[0] as HTMLElement;
     if (!isLeaving || root.contains(activeIn(panel)) || isAbove(root, target)) return;
     if (doc.activeElement && isAbove(root, doc.activeElement)) return; // a sheet above has brought it back to itself
-    if (isNew && !back?.isConnected) {
+    if (isNew && isFromLayer && !back?.isConnected) {
       // The menu or dialog that it was opened from has gone, and gives the focus back a moment later (Radix does).
       isNew = false;
       openers.set(root, back = target); // that is where it goes when the sheet closes

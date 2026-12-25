@@ -1,39 +1,68 @@
 /**
  * Escape on an open `Sheet` (i2mint/zodal-ui-shadcn#82): it closes one thing at a time, the one on top. That is the
  * sheet opened last, unless something in it or over it took the key (a suggestion list, a question, a menu, a dialog).
+ *
+ * A dialog of the host under the sheet listens on the whole page and hears the key first (Radix does). It may refuse
+ * it (`preventDefault`) to stay open: that says nothing about the sheet, which closes.
  */
-import { isForLayerOver } from './sheet-focus.js';
+import { isForLayerOver, isUnderLayer } from './sheet-focus.js';
 
-/** The open sheets, by their roots, the one opened last at the end. */
-const openSheets: Element[] = [];
+/** An open sheet: the ref of its root, which is another element when its `container` changes. */
+type SheetRef = { readonly current: Element | null };
 
-/** The sheet that each sheet is rendered in, if any, by their roots. */
-const parents = new WeakMap<Element, Element | null>();
+/** The open sheets, the one on top at the end. */
+const openSheets: SheetRef[] = [];
 
-function isWithin(sheet: Element, outer: Element): boolean {
+/** The sheet that each sheet is rendered in, if any. */
+const parents = new WeakMap<SheetRef, SheetRef | null>();
+
+function isWithin(sheet: SheetRef, outer: SheetRef): boolean {
   let at = parents.get(sheet);
   while (at && at !== outer) at = parents.get(at);
   return !!at;
 }
 
-/** Call `close` for each Escape that is for the sheet `root`, rendered in the sheet `parent`, until the function returned is called. */
-export function closeOnEscape(root: Element, parent: Element | null, close: () => void): () => void {
-  parents.set(root, parent);
+/** Put `sheet`, rendered in the sheet `parent`, on top of the open ones until the function returned is called. */
+export function putOnTop(sheet: SheetRef, parent: SheetRef | null): () => void {
+  parents.set(sheet, parent);
   // Of two that open at once, React runs the effects of the inner one first: it is on top all the same.
-  const inner = openSheets.findIndex((sheet) => isWithin(sheet, root));
-  openSheets.splice(inner < 0 ? openSheets.length : inner, 0, root);
+  const inner = openSheets.findIndex((open) => isWithin(open, sheet));
+  openSheets.splice(inner < 0 ? openSheets.length : inner, 0, sheet);
+  return () => { openSheets.splice(openSheets.indexOf(sheet), 1); };
+}
+
+/** The keys refused before they got to the element that has the focus, and whether something took them after that. */
+const refused = new WeakMap<Event, { isTaken: boolean }>();
+
+/** Heard after every listener that captures on the document or the window, and before the element that has the focus. */
+function watch(e: KeyboardEvent): void {
+  if (e.key !== 'Escape' || !e.defaultPrevented || refused.has(e)) return;
+  const key = { isTaken: false };
+  refused.set(e, key);
+  const prevent = e.preventDefault;
+  e.preventDefault = () => { key.isTaken = true; prevent.call(e); };
+}
+
+function isTaken(e: KeyboardEvent, root: Element): boolean {
+  const early = refused.get(e);
+  return early ? early.isTaken || isUnderLayer(root) : e.defaultPrevented;
+}
+
+/** Call `close` for each Escape that is for `sheet`, until the function returned is called. */
+export function closeOnEscape(sheet: SheetRef, close: () => void): () => void {
   const onKey = (e: KeyboardEvent) => {
-    // Taken already, or for the input method, whose list of candidates it closes.
-    if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return;
-    if (openSheets.at(-1) !== root || isForLayerOver(root, e.composedPath()[0] as Node)) return;
+    const root = sheet.current;
+    // Held down, or for the input method, whose list of candidates it closes (229: Safari, as that ends).
+    if (e.key !== 'Escape' || e.repeat || e.isComposing || e.keyCode === 229) return;
+    if (!root || openSheets.at(-1) !== sheet || isTaken(e, root) || isForLayerOver(root, e.composedPath()[0] as Node)) return;
     e.preventDefault(); // the sheet below hears it next, when this one may be gone
     close();
   };
+  const stop = new AbortController();
   // Its own document too: a sheet in an iframe has the focus there.
-  const documents = new Set([document, root.ownerDocument]);
-  for (const doc of documents) doc.addEventListener('keydown', onKey);
-  return () => {
-    openSheets.splice(openSheets.indexOf(root), 1);
-    for (const doc of documents) doc.removeEventListener('keydown', onKey);
-  };
+  for (const doc of new Set([document, sheet.current?.ownerDocument ?? document])) {
+    doc.documentElement.addEventListener('keydown', watch, { capture: true, signal: stop.signal });
+    doc.addEventListener('keydown', onKey, { signal: stop.signal });
+  }
+  return () => stop.abort();
 }
