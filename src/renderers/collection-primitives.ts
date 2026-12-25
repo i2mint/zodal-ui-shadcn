@@ -297,10 +297,16 @@ export function Sheet({ open, onClose, title, children, placement = 'auto', cont
   const bottom = placement === 'bottom' || (placement === 'auto' && narrow);
   React.useEffect(() => { close.current = onClose; });
   // Held in an effect, after a dialog of the host that closes as this opens has let go; let go in a layout effect, so
-  // that one which opens as this closes finds the page as it was.
+  // that one which opens as this closes finds the page as it was. A `Suspense` around it that hides and shows it again
+  // runs the layout effects only: what was held before is held again there.
   const release = React.useRef<(() => void) | undefined>(undefined);
-  React.useEffect(() => { if (open && rootRef.current) release.current = holdPage(rootRef.current.ownerDocument); }, [open]);
-  useBrowserLayoutEffect(() => () => { release.current?.(); release.current = undefined; }, [open]);
+  const wasHeld = React.useRef(false);
+  const hold = () => { if (open && rootRef.current) release.current ??= holdPage(rootRef.current.ownerDocument); };
+  React.useEffect(hold, [open]);
+  useBrowserLayoutEffect(() => {
+    if (wasHeld.current) hold();
+    return () => { wasHeld.current = !!release.current; release.current?.(); release.current = undefined; };
+  }, [open]);
   React.useEffect(() => {
     if (!open || !rootRef.current || !panelRef.current) return;
     return listenToTouch({ root: rootRef.current, panel: panelRef.current, head: bottom ? headRef.current : null, grabber: grabberRef.current, onClose: () => close.current() });

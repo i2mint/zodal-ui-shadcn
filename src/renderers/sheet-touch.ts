@@ -53,7 +53,8 @@ function hold(doc: Document): () => void {
 /**
  * Set an inline style; the function returned puts back what `el` had among the properties `own`. Not when the host has
  * set it meanwhile: a dialog of the host that was closing as the sheet opened has then taken its own lock off, and what
- * was found is that lock. Then only what is still ours goes: `parts` are the properties that `name` sets, itself first.
+ * was found is that lock. `parts` are the properties that the first of them sets, itself included: when the host has set
+ * some, the others are put back.
  */
 function override(el: HTMLElement, parts: [name: string, ...sides: string[]], value: string, own: string[]): () => void {
   const read = (prop: string) => [prop, el.style.getPropertyValue(prop), el.style.getPropertyPriority(prop)] as const;
@@ -63,8 +64,8 @@ function override(el: HTMLElement, parts: [name: string, ...sides: string[]], va
   return () => {
     const ours = set.filter(([prop, was, priority]) => el.style.getPropertyValue(prop) === was && el.style.getPropertyPriority(prop) === priority);
     for (const [prop] of ours) el.style.removeProperty(prop);
-    if (ours.length < set.length) return;
-    for (const [prop, was, priority] of before) el.style.setProperty(prop, was, priority);
+    const isAll = ours.length === set.length;
+    for (const [prop, was, priority] of before) if (isAll || ours.some(([one]) => one === prop)) el.style.setProperty(prop, was, priority);
   };
 }
 

@@ -158,8 +158,31 @@ describe('Sheet', () => {
     }
     style.overflow = '';
   });
+  it('holds the page again after a Suspense around it has hidden it for a while', async () => {
+    const { style } = document.documentElement;
+    let arrive = () => {};
+    let data: Promise<void> | undefined;
+    const Rows = () => { if (data) throw data; return h('p', null, 'rows'); };
+    const page = (open: boolean) => h(React.Suspense, { fallback: 'wait' }, h(Sheet, { open, title: 'A', onClose: () => {}, children: h(Rows) }));
+    mount(page(true));
+    expect(style.overflow).toBe('hidden');
+    data = new Promise((resolve) => { arrive = () => { data = undefined; resolve(); }; });
+    act(() => root!.render(page(true)));
+    expect(style.overflow).toBe('');
+    await act(async () => arrive());
+    expect(style.overflow).toBe('hidden');
+    act(() => root!.render(page(false)));
+    expect(style.overflow).toBe('');
+  });
   it('leaves no lock when the host changes one side of the overflow meanwhile, and leaves one that is the host\'s', () => {
     const { style } = document.documentElement;
+    style.overflowY = 'scroll';
+    mount(h(Sheet, { open: true, title: 'A', onClose: () => {} }));
+    style.overflowX = 'clip';
+    act(() => root!.unmount());
+    root = undefined;
+    expect([style.overflowX, style.overflowY]).toEqual(['clip', 'scroll']);
+    style.cssText = '';
     for (const [change, left] of [[() => { style.overflowX = 'auto'; }, 'auto'], [() => { style.setProperty('overflow', 'hidden', 'important'); }, 'hidden']] as const) {
       mount(h(Sheet, { open: true, title: 'A', onClose: () => {} }));
       change();
