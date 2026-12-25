@@ -159,10 +159,12 @@ Presentational components for the views / selection / trash model (types in `@zo
 ```tsx
 import { ViewSwitcher, SelectionBanner, ActionBar, TrashView } from '@zodal/ui-shadcn';
 
-<ViewSwitcher views={views} activeId={active} modified={dirty} onSelect={setView} onSaveAs={saveAs} onRevert={revert} />
-<SelectionBanner selectedShown={20} shown={20} totalMatching={340} onSelectAllMatching={all} onClear={clear} />
-<ActionBar count={12} actions={[{ name: 'add', label: 'Add', past: 'added', eligible: 9, refusedReason: 'no file' }]} onAction={run} />
-<TrashView items={trashed} retentionDays={30} onRestore={restore} onPurge={purge} onEmptyTrash={empty} />
+<>
+  <ViewSwitcher views={views} activeId={active} modified={dirty} onSelect={setView} onSaveAs={saveAs} onRevert={revert} />
+  <SelectionBanner selectedShown={20} shown={20} totalMatching={340} onSelectAllMatching={all} onClear={clear} />
+  <ActionBar count={12} actions={[{ name: 'add', label: 'Add', past: 'added', eligible: 9, refusedReason: 'no file' }]} onAction={run} />
+  <TrashView items={trashed} retentionDays={30} onRestore={restore} onPurge={purge} onEmptyTrash={empty} />
+</>
 ```
 
 - **ViewSwitcher** picks chips (up to 5 views), a menu with pinned views first (6 to 15) or a list (more, or nested views); override with `presentation`. The Modified badge appears with Save (saved views only), Save as and Revert.

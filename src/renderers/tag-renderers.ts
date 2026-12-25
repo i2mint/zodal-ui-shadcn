@@ -41,9 +41,13 @@ import {
   toValueList,
   type DraftResolution,
   type SuggestionState,
+  type TagMessages,
   type TagOption,
   type TagSettings,
 } from '@zodal/ui';
+
+/** The settings a tag widget is made with: each one, and each message, that is not given is the default. */
+type TagWidgetSettings = Partial<Omit<TagSettings, 'messages'>> & { messages?: Partial<TagMessages> };
 
 const h = React.createElement;
 
@@ -390,8 +394,8 @@ function TagCombobox(p: TagComboboxProps) {
  * A chip input for `type: 'tags'` form fields. Writes an array back through
  * `field.onChange` (a `Set` for a `z.set(...)` field), with each option's `raw` (numbers stay numbers).
  */
-export function createTagInput(settings: Partial<TagSettings> = {}) {
-  const s = resolveTagSettings(settings);
+export function createTagInput(settings: TagWidgetSettings = {}) {
+  const s = resolveTagSettings(settings as Partial<TagSettings>);
   return function TagInput({ field, config, context, error, idPrefix }: FormFieldProps) {
     const fid = fieldId(config.name, idPrefix);
     const helpId = config.helpText ? `${fid}-help` : undefined;
@@ -462,10 +466,10 @@ export function fromContainsAllFilter(value: unknown): unknown[] {
  * text and `suggest`), give a type-ahead chip input.
  */
 export function createChipFilter(
-  settings: Partial<TagSettings> = {},
+  settings: TagWidgetSettings = {},
   { match, allOf = DEFAULT_ALL_OF_CAPTION }: { match?: ChipFilterMatch; allOf?: string } = {},
 ) {
-  const s = resolveTagSettings(settings);
+  const s = resolveTagSettings(settings as Partial<TagSettings>);
   return function ChipFilter({ field, config, context }: FilterFieldProps) {
     const captionId = useId();
     // Unless fixed by the factory, the field's own filter type decides: `containsAll` is AND.
@@ -524,8 +528,8 @@ export const ChipFilterAll = createChipFilter({}, { match: 'all' });
  * rest as one "+N" chip whose title and accessible name list them. Visually
  * hidden ", " separators keep copied text and screen-reader output readable.
  */
-export function createChipCell(settings: Partial<TagSettings> = {}) {
-  const s = resolveTagSettings(settings);
+export function createChipCell(settings: TagWidgetSettings = {}) {
+  const s = resolveTagSettings(settings as Partial<TagSettings>);
   return function ChipCell({ value, config }: CellProps) {
     const list = Array.isArray(value) || value instanceof Set ? toValueList(value) : null;
     if (!list || list.length === 0) return h('span', { className: 'text-muted-foreground' }, '—');
