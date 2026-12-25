@@ -239,6 +239,9 @@ export function SelectionBar({ count, operations, onRun, onClose, selectAll = []
     h(MoreMenu, { items: menuItems, menuProps, onPick: pick }));
 }
 
+/** React 18 warns of a layout effect on a server, where there is none. */
+const useBrowserLayoutEffect = typeof document === 'undefined' ? React.useEffect : React.useLayoutEffect;
+
 export interface SheetProps {
   open: boolean;
   onClose: () => void;
@@ -293,7 +296,17 @@ export function Sheet({ open, onClose, title, children, placement = 'auto', cont
   }, [open, onClose]);
   const bottom = placement === 'bottom' || (placement === 'auto' && narrow);
   React.useEffect(() => { close.current = onClose; });
-  React.useEffect(() => (open && rootRef.current ? holdPage(rootRef.current.ownerDocument) : undefined), [open]);
+  // Held in an effect, after a dialog of the host that closes as this opens has let go; let go in a layout effect, so
+  // that one which opens as this closes finds the page as it was. A `Suspense` around it that hides and shows it again
+  // runs the layout effects only: from there the page is held again, in an effect of the next render.
+  const release = React.useRef<(() => void) | undefined>(undefined);
+  const wasHeld = React.useRef(false);
+  const [shows, holdAgain] = React.useReducer((n: number) => n + 1, 0);
+  React.useEffect(() => { if (open && rootRef.current) release.current ??= holdPage(rootRef.current.ownerDocument); }, [open, shows]);
+  useBrowserLayoutEffect(() => {
+    if (wasHeld.current && open) holdAgain();
+    return () => { wasHeld.current = !!release.current; release.current?.(); release.current = undefined; };
+  }, [open]);
   React.useEffect(() => {
     if (!open || !rootRef.current || !panelRef.current) return;
     return listenToTouch({ root: rootRef.current, panel: panelRef.current, head: bottom ? headRef.current : null, grabber: grabberRef.current, onClose: () => close.current() });

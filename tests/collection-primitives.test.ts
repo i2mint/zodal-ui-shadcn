@@ -132,6 +132,72 @@ describe('Sheet', () => {
     expect(html.style.overflow).toBe('clip');
     html.style.overflow = '';
   });
+  it('leaves the page to a host dialog that closes while the sheet opens, or opens while it closes', () => {
+    const { style } = document.documentElement;
+    /** A dialog of the host that locks the page, and puts back what it found: in one kind of effect or the other. */
+    const Dialog = ({ use }: { use: typeof React.useEffect }) => {
+      use(() => {
+        const found = getComputedStyle(document.documentElement).overflow;
+        style.overflow = 'hidden';
+        return () => { style.overflow = found; };
+      }, []);
+      return null;
+    };
+    const page = (use: typeof React.useEffect, sheet: boolean, dialog: boolean) => h('div', null, h(Sheet, { open: sheet, title: 'A', onClose: () => {} }), dialog && h(Dialog, { use }));
+    style.overflow = 'visible';
+    for (const use of [React.useLayoutEffect, React.useEffect]) for (const steps of [
+      [page(use, false, true), page(use, true, true), page(use, true, false), page(use, false, false)],
+      [page(use, false, true), page(use, true, false), page(use, false, false)],
+      [page(use, true, false), page(use, false, true), page(use, false, false)],
+    ]) {
+      const seen = steps.map((step, i) => { if (i === 0) mount(step); else act(() => root!.render(step)); return style.overflow; });
+      expect(seen.slice(0, -1).filter((one) => one !== 'hidden')).toEqual(steps.length > 3 ? ['visible'] : []);
+      expect(seen.at(-1)).toBe('visible');
+      act(() => root!.unmount());
+      root = undefined;
+    }
+    style.overflow = '';
+  });
+  it.each([['', false], [', whose fallback locks the page too', true]])('holds the page again after a Suspense around it has hidden it for a while%s', async (_what, locks) => {
+    const { style } = document.documentElement;
+    /** Lets go in an effect, which runs after the sheet is shown again. */
+    const Wait = () => {
+      React.useEffect(() => { if (locks) { style.overflow = 'hidden'; return () => { style.overflow = ''; }; } }, []);
+      return 'wait';
+    };
+    let arrive = () => {};
+    let data: Promise<void> | undefined;
+    const Rows = () => { if (data) throw data; return h('p', null, 'rows'); };
+    const page = (open: boolean) => h(React.Suspense, { fallback: h(Wait) }, h(Sheet, { open, title: 'A', onClose: () => {}, children: h(Rows) }));
+    mount(page(true));
+    expect(style.overflow).toBe('hidden');
+    data = new Promise((resolve) => { arrive = () => { data = undefined; resolve(); }; });
+    act(() => root!.render(page(true)));
+    expect(style.overflow).toBe(locks ? 'hidden' : '');
+    await act(async () => arrive());
+    expect(style.overflow).toBe('hidden');
+    act(() => root!.render(page(false)));
+    expect(style.overflow).toBe('');
+  });
+  it('leaves no lock when the host changes one side of the overflow meanwhile, and leaves one that is the host\'s', () => {
+    const { style } = document.documentElement;
+    style.overflowY = 'scroll';
+    mount(h(Sheet, { open: true, title: 'A', onClose: () => {} }));
+    style.overflowX = 'clip';
+    act(() => root!.unmount());
+    root = undefined;
+    expect([style.overflowX, style.overflowY]).toEqual(['clip', 'scroll']);
+    style.cssText = '';
+    for (const [change, left] of [[() => { style.overflowX = 'auto'; }, 'auto'], [() => { style.setProperty('overflow', 'hidden', 'important'); }, 'hidden']] as const) {
+      mount(h(Sheet, { open: true, title: 'A', onClose: () => {} }));
+      change();
+      act(() => root!.unmount());
+      root = undefined;
+      expect([style.overflow, style.overflowX].find(Boolean)).toBe(left);
+      expect(style.overflowY).not.toBe('hidden');
+      style.cssText = '';
+    }
+  });
   it('refuses the move of a finger that would scroll the page, and follows one that pulls it down (#75)', () => {
     let closed = 0;
     const sheet = (placement: 'bottom' | 'side') => h(Sheet, { open: true, title: 'T', placement, onClose: () => { closed++; } }, h('p', null, 'text'), h('input', { type: 'range' }));

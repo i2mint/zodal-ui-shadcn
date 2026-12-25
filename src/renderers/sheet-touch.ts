@@ -41,16 +41,31 @@ function hold(doc: Document): () => void {
   const el = viewportElement(doc);
   // Where the scrollbar takes room, the page would move sideways as it goes.
   const bar = view ? view.innerWidth - doc.documentElement.clientWidth : 0;
-  const changed = ['overflow', ...(bar > 0 ? ['padding-right'] : [])];
+  const padding = bar > 0 ? (parseFloat(getComputedStyle(el).paddingRight) || 0) + bar : 0;
   // The sides too: `overflow` reads empty when only one of them is set, and they do when it was set with a `var()`.
-  const own = ['overflow', 'overflow-x', 'overflow-y', ...(bar > 0 ? ['padding', 'padding-right'] : [])]
-    .map((name) => [name, el.style.getPropertyValue(name), el.style.getPropertyPriority(name)] as const)
-    .filter(([, value]) => value !== '');
-  if (bar > 0) el.style.paddingRight = `${(parseFloat(getComputedStyle(el).paddingRight) || 0) + bar}px`;
-  el.style.overflow = 'hidden';
+  const releases = [
+    ...(bar > 0 ? [override(el, ['padding-right'], `${padding}px`, ['padding', 'padding-right'])] : []),
+    override(el, ['overflow', 'overflow-x', 'overflow-y'], 'hidden', ['overflow', 'overflow-x', 'overflow-y']),
+  ];
+  return () => { for (const release of releases) release(); };
+}
+
+/**
+ * Set an inline style; the function returned puts back what `el` had among the properties `own`. Not when the host has
+ * set it meanwhile: a dialog of the host that was closing as the sheet opened has then taken its own lock off, and what
+ * was found is that lock. `parts` are the properties that the first of them sets, itself included: when the host has set
+ * some, the others are put back.
+ */
+function override(el: HTMLElement, parts: [name: string, ...sides: string[]], value: string, own: string[]): () => void {
+  const read = (prop: string) => [prop, el.style.getPropertyValue(prop), el.style.getPropertyPriority(prop)] as const;
+  const before = own.map(read).filter(([, was]) => was !== '');
+  el.style.setProperty(parts[0], value);
+  const set = parts.map(read);
   return () => {
-    for (const name of changed) el.style.removeProperty(name);
-    for (const [name, value, priority] of own) el.style.setProperty(name, value, priority);
+    const ours = set.filter(([prop, was, priority]) => el.style.getPropertyValue(prop) === was && el.style.getPropertyPriority(prop) === priority);
+    for (const [prop] of ours) el.style.removeProperty(prop);
+    const isAll = ours.length === set.length;
+    for (const [prop, was, priority] of before) if (isAll || ours.some(([one]) => one === prop)) el.style.setProperty(prop, was, priority);
   };
 }
 

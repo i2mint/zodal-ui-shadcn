@@ -31,8 +31,11 @@ try {
   browser = await chromium.launch();
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   const page = await context.newPage();
-  await page.setContent(`<!doctype html><html><head><meta name="viewport" content="width=device-width"><style>${css}</style></head><body><div id="root"></div></body></html>`);
-  await page.addScriptTag({ content: readFileSync(join(out, 'page.global.js'), 'utf8') });
+  const load = async (into) => {
+    await into.setContent(`<!doctype html><html><head><meta name="viewport" content="width=device-width"><style>${css}</style></head><body><div id="root"></div></body></html>`);
+    await into.addScriptTag({ content: readFileSync(join(out, 'page.global.js'), 'utf8') });
+  };
+  await load(page);
   const cdp = await context.newCDPSession(page);
   const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' || type === 'touchCancel' ? [] : [{ x, y }] });
   /** A finger from one point by `dy`, in steps; `during` runs before it is lifted. */
@@ -224,6 +227,45 @@ try {
   await page.touchscreen.tap(200, 20);
   await page.getByRole('dialog').waitFor({ state: 'detached' });
   check((await focused()) === 'Filter' && (await page.getByRole('tooltip').count()) === 0, `given back after a tap, it shows no tooltip (${await focused()})`);
+
+  // Beside a dialog of the host that locks the page (#82), with a wheel: once all are closed, the page scrolls.
+  /** Wait until a wheel's own animation is over, and go back to the top. */
+  const still = async (on) => {
+    await on.waitForTimeout(300);
+    await on.evaluate(() => window.scrollTo(0, 0));
+  };
+  const desk = await browser.newPage({ viewport: { width: 1000, height: 600 } });
+  await load(desk);
+  await desk.mouse.move(100, 300);
+  for (const own of ['', 'overflow-x: hidden;']) {
+    for (const steps of [['dialog that fades', 'sheet', ''], ['dialog', 'sheet', ''], ['sheet', 'dialog', ''], ['sheet', 'dialog that fades', 'sheet', ''], ['dialog that locks late', 'sheet', ''], ['sheet', 'dialog that locks late', '']]) {
+      await desk.evaluate((style) => { document.body.style.cssText = style; window.scrollTo(0, 0); }, own);
+      await still(desk);
+      for (const step of steps) {
+        await desk.evaluate((name) => window.show_(name), step);
+        await desk.waitForTimeout(100); // longer than the dialog fades
+        // (A dialog that lets go of the page while the sheet is open lets go of the sheet's lock too: not held then.)
+        if (step !== 'sheet' || steps.includes('dialog that fades')) continue;
+        await desk.mouse.wheel(0, 300);
+        await desk.waitForTimeout(100);
+        if (await desk.evaluate(() => window.scrollY !== 0)) check(false, `${steps.slice(0, -1).join(', then ')}, on a page with "${own}": it scrolls behind the open sheet`);
+      }
+      await desk.mouse.wheel(0, 300);
+      const isMoved = await desk.waitForFunction(() => window.scrollY > 0, undefined, { timeout: 1000 }).then(() => true, () => false);
+      check(isMoved, `${steps.slice(0, -1).join(', then ')}, all closed, on a page with "${own}": it scrolls (${await desk.evaluate(() => document.body.style.cssText)})`);
+    }
+  }
+  for (const side of ['overflowX', 'overflowY']) for (const value of ['auto', '', 'clip']) {
+    await desk.evaluate(() => { document.body.style.cssText = ''; window.scrollTo(0, 0); window.show_('sheet'); });
+    await desk.waitForTimeout(60);
+    await desk.evaluate(([s, v]) => { document.documentElement.style[s] = v; document.body.style[s] = v; }, [side, value]);
+    await desk.evaluate(() => window.show_(''));
+    await desk.waitForTimeout(60);
+    await desk.mouse.wheel(0, 300);
+    const isMoved = await desk.waitForFunction(() => window.scrollY > 0, undefined, { timeout: 1000 }).then(() => true, () => false);
+    check(isMoved || (side === 'overflowY' && value === 'clip'), `the host set ${side} to "${value}" while a sheet was open: the page scrolls once it is closed (${await desk.evaluate(() => document.documentElement.style.cssText)})`);
+    await desk.evaluate(() => { document.documentElement.style.cssText = ''; document.body.style.cssText = ''; });
+  }
 } finally {
   await browser?.close();
   rmSync(out, { recursive: true, force: true });
