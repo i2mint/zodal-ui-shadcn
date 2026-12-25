@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { IconButton, OperationBar, SelectionBar, Sheet, TagInput, splitOperations } from '../src/index.js';
+import { ConfirmButton } from '../src/renderers/confirm-button.js';
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 const h = React.createElement;
@@ -315,7 +316,7 @@ describe('Sheet and Escape (#82)', () => {
   it('leaves a click and a key in it to the page, not to the row that it is rendered in', () => {
     const Row = () => {
       const [open, setOpen] = React.useState(false);
-      return h('div', { id: 'row', onClick: () => setOpen(true), onKeyDown: (e: React.KeyboardEvent) => { if (/^( |Enter)$/.test(e.key)) e.preventDefault(); rowKeys.push(e.key); } }, 'row', h(Sheet, { open, title: 'A', onClose: () => setOpen(false) }, h('input', { id: 'text' })));
+      return h('div', { id: 'row', onClick: () => setOpen(true), onKeyDown: (e: React.KeyboardEvent) => { if (/^( |Enter|Escape)$/.test(e.key)) e.preventDefault(); rowKeys.push(e.key); } }, 'row', h(Sheet, { open, title: 'A', onClose: () => setOpen(false) }, h('input', { id: 'text' })));
     };
     const rowKeys: string[] = [];
     let heard = 0;
@@ -332,6 +333,8 @@ describe('Sheet and Escape (#82)', () => {
     click(at('#row'));
     const key = (how: KeyboardEventInit) => { const e = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...how }); act(() => { at('#text').dispatchEvent(e); }); return e.defaultPrevented; };
     expect([key({ key: ' ' }), key({ key: 'Enter' }), key({ key: 'k', metaKey: true }), key({ key: 'Tab' })]).toEqual([false, false, false, false]);
+    act(() => { at('#text').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
+    expect(titles()).toEqual([]); // not taken by the row, whatever it does on Escape
     expect(rowKeys).toEqual(['k', 'Tab']);
   });
 
@@ -351,9 +354,73 @@ describe('Sheet and Escape (#82)', () => {
     expect(titles()).toEqual(['A']);
     escape({}, at('#own'));
     expect(titles()).toEqual(['A']);
+    const drawer = document.body.appendChild(document.createElement('div')); // always in the page, closed now
+    drawer.innerHTML = '<div role="dialog"></div>';
+    drawer.setAttribute('inert', '');
     escape();
     expect(titles()).toEqual([]);
+    drawer.remove();
     document.removeEventListener('keydown', refuse, true);
+  });
+
+  it('closes the one that is left when the app closes the other, over a dialog that refuses the key', () => {
+    const refuse = (e: KeyboardEvent) => { if (e.key === 'Escape') e.preventDefault(); };
+    document.addEventListener('keydown', refuse, true);
+    let closed = 0;
+    const page = (both: boolean) => h('div', null, h(Sheet, { key: 'A', open: both, title: 'A', onClose: () => {} }), h(Sheet, { key: 'B', open: true, title: 'B', onClose: () => { closed++; } }));
+    mount(page(true));
+    act(() => root!.render(page(false)));
+    escape();
+    document.removeEventListener('keydown', refuse, true);
+    expect(closed).toBe(1);
+  });
+
+  it('is not for a sheet that a Suspense hides', () => {
+    const never = new Promise<void>(() => {});
+    const Rows = ({ waits }: { waits: boolean }) => { if (waits) throw never; return null; };
+    const closed: string[] = [];
+    const page = (waits: boolean) => h('div', null, h(Sheet, { open: true, title: 'A', onClose: () => { closed.push('A'); } }),
+      h(React.Suspense, { fallback: null }, h(Sheet, { open: true, title: 'B', onClose: () => { closed.push('B'); }, children: h(Rows, { waits }) })));
+    mount(page(false));
+    act(() => root!.render(page(true)));
+    escape({}, document.body);
+    expect(closed).toEqual(['A']);
+  });
+
+  it('a question takes the focus only for a press on it', () => {
+    let now = 0;
+    let runs = 0;
+    let undo = false;
+    const run = () => { runs++; if (undo) at('#undo').focus(); };
+    const page = (more: object = {}) => h('div', null, h('input', { id: 'search' }), h('button', { id: 'undo' }),
+      h(ConfirmButton, { label: 'Delete', confirmText: 'Delete 3?', role: 'rm', run, now: () => now, ...more }));
+    const focused = () => { const el = document.activeElement as HTMLElement; return el.id || el.dataset.role; };
+    const ask = () => click(at('[data-role=rm]'));
+    mount(page());
+    ask();
+    expect(focused()).toBe('cancel');
+    const held = new KeyboardEvent('keydown', { key: 'Enter', repeat: true, bubbles: true, cancelable: true });
+    act(() => { at('[data-role=cancel]').dispatchEvent(held); });
+    expect(held.defaultPrevented).toBe(true);
+    at('#search').focus();
+    act(() => root!.render(page({ disabled: true })));
+    act(() => root!.render(page()));
+    expect([!!at('[data-role=cancel]'), focused()]).toEqual([true, 'search']); // still asks
+    click(at('[data-role=cancel]'));
+    expect(focused()).toBe('rm');
+    at('#search').focus();
+    act(() => root!.render(page({ confirmText: undefined })));
+    act(() => root!.render(page()));
+    expect(focused()).toBe('search');
+    for (const [moves, to] of [[false, 'rm'], [true, 'undo']] as const) {
+      undo = moves;
+      ask();
+      now += 1000;
+      at('[data-role=rm]').focus();
+      click(at('[data-role=rm]'));
+      expect(focused()).toBe(to);
+    }
+    expect(runs).toBe(2);
   });
 
   it('still closes, and in the same order, when its container changes', () => {

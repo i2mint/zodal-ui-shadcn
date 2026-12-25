@@ -74,17 +74,25 @@ function isAbove(root: Element, node: Node, layers = ABOVE): boolean {
 /** What closes on Escape. */
 const LAYERS = 'dialog, [popover], [role=dialog], [role=alertdialog], [role=menu], [role=listbox]';
 
+/** Whether the browser knows a selector: `querySelector` throws for one that it does not. */
+const isKnown = (selector: string): boolean => typeof CSS !== 'undefined' && !!CSS.supports?.(`selector(${selector})`);
+
 /** Whether a native popover that Escape closes is open: it is over every sheet, wherever the focus is. */
 function hasPopover(root: Element): boolean {
-  if (typeof CSS === 'undefined' || !CSS.supports?.('selector(:popover-open)')) return false;
-  return [...root.ownerDocument.querySelectorAll(':popover-open:not([popover=manual])')].some((el) => !holds(el, root));
+  if (!isKnown(':popover-open')) return false;
+  // By the property: any value that the browser does not know is `manual` too.
+  return [...root.ownerDocument.querySelectorAll<HTMLElement>(':popover-open')].some((el) => el.popover !== 'manual' && !holds(el, root));
 }
+
+/** Whether `el` can be seen and used: a drawer that is always in the page is hidden or inert while it is closed. */
+const isShown = (el: Element): boolean =>
+  !el.closest('[inert]') && (el.checkVisibility?.({ visibilityProperty: true, opacityProperty: true }) ?? true);
 
 /** Whether a dialog, a menu or the like was put in the page after the sheet `root`, whatever has the focus. */
 export function isUnderLayer(root: Element): boolean {
   return [...root.ownerDocument.querySelectorAll(`${LAYERS}, [role=tooltip]`)].some((el) =>
     root.compareDocumentPosition(el) === Node.DOCUMENT_POSITION_FOLLOWING && !el.closest(SHEET) &&
-    (el.checkVisibility?.() ?? true) && isAbove(root, el, `${LAYERS}, [role=tooltip]`));
+    isShown(el) && isAbove(root, el, `${LAYERS}, [role=tooltip]`));
 }
 
 /** Whether a key pressed at `node` is for a dialog or a menu over the sheet `root`, or in it: a native one closes on Escape by itself. */
@@ -92,7 +100,8 @@ export function isForLayerOver(root: Element, node: Node): boolean {
   if (hasPopover(root)) return true;
   const path = [...upFrom(node)];
   const at = path.indexOf(root);
-  if (at >= 0) return path.slice(0, at).some((inner) => matches(inner, 'dialog, [popover]:not([popover=manual])'));
+  // In the sheet: a modal dialog only, the other does not close on Escape.
+  if (at >= 0) return path.slice(0, at).some((inner) => matches(inner, isKnown(':modal') ? 'dialog:modal' : 'dialog'));
   if (path.some((outer) => matches(outer, SHEET))) return false; // which of two sheets is above is known by when they opened
   return isAbove(root, node, LAYERS);
 }

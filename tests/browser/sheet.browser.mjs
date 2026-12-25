@@ -289,7 +289,7 @@ try {
       await desk.waitForTimeout(60);
       await desk.keyboard.press('Escape');
       await desk.waitForTimeout(60);
-      seen.push(await desk.evaluate(() => [...document.querySelectorAll('[data-zodal-sheet] h2, :not([hidden]) > [role=listbox], dialog[open], [data-role=cancel], :popover-open')].map((el) => (el.tagName === 'H2' ? el.textContent : el.dataset.role ? 'question' : el.id === 'popped' || el.tagName === 'DIALOG' ? el.id : 'list')).join(' ')));
+      seen.push(await desk.evaluate(() => [...document.querySelectorAll('[data-zodal-sheet] h2, :not([hidden]) > [role=listbox], dialog[open], [data-role=cancel], :popover-open:not([popover=toast])')].map((el) => (el.tagName === 'H2' ? el.textContent : el.dataset.role ? 'question' : el.id === 'popped' || el.tagName === 'DIALOG' ? el.id : 'list')).join(' ')));
       if (seen.at(-1) !== expected) break;
     }
     check(seen.join() === left.join(), `Escape, ${what}: left open, press by press: ${seen.map((s) => s || 'nothing').join(', ')}`);
@@ -306,7 +306,11 @@ try {
   await layers('a popover in a sheet, the focus on its button', async () => { await openSheet('outer'); await desk.locator('#pop').click(); }, ['outer', '']);
   const refusal = () => { window.refuse_ = (e) => { if (e.key === 'Escape') e.preventDefault(); }; document.addEventListener('keydown', window.refuse_, true); };
   await layers('a sheet over a dialog that refuses the key', async () => { await desk.evaluate(refusal); await openSheet('outer'); await desk.locator('[data-zodal-tags] input').click(); await desk.keyboard.type('ro'); await desk.getByRole('option').waitFor(); }, ['outer', '']);
+  // A layer that is over the sheet and goes at once, before the sheet hears the key, as Radix's tooltips do.
+  await layers('a tooltip of the host over the sheet', async () => { await openSheet('outer'); await desk.evaluate(() => { const tip = document.body.appendChild(document.createElement('div')); tip.role = 'tooltip'; tip.textContent = 'tip'; document.addEventListener('keydown', () => tip.remove(), { capture: true, once: true }); }); }, ['outer', '']);
+  await layers('a drawer that is always in the page, hidden', async () => { await openSheet('outer'); await desk.evaluate(() => { const drawer = document.body.appendChild(document.createElement('div')); drawer.role = 'dialog'; drawer.style.visibility = 'hidden'; drawer.textContent = 'drawer'; }); }, ['']);
   await desk.evaluate(() => document.removeEventListener('keydown', window.refuse_, true));
+  await layers('a message in a popover of its own kind', async () => { await openSheet('outer'); await desk.evaluate(() => { const toast = document.body.appendChild(document.createElement('div')); toast.setAttribute('popover', 'toast'); toast.textContent = 'saved'; toast.showPopover(); }); }, ['']);
 
   // A sheet in the row that opens it: its clicks and keys are its own, and the page hears them.
   await desk.evaluate(() => { window.clicks_ = 0; document.addEventListener('click', () => { window.clicks_++; }); });

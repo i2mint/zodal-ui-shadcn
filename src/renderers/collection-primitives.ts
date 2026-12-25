@@ -275,9 +275,9 @@ const getParentSheet = () => (parentSheet ??= React.createContext<SheetRoot | nu
 
 /** Stop `e` on its way through the components, which leads out of a portal; the page's own listeners still hear it. */
 const stopInReact = (e: React.SyntheticEvent) => { e.isPropagationStopped = () => true; };
-/** Escape and Tab go on, and so does a key with a modifier (a command palette's Cmd+K). */
+/** Tab goes on, and so does a key with a modifier (a command palette's Cmd+K). Not Escape: a list around that clears its selection with it would take it from the sheet. */
 const stopOwnKey = (e: React.KeyboardEvent) => {
-  if (e.key !== 'Escape' && e.key !== 'Tab' && !e.metaKey && !e.ctrlKey && !e.altKey) stopInReact(e);
+  if (e.key !== 'Tab' && !e.metaKey && !e.ctrlKey && !e.altKey) stopInReact(e);
 };
 
 /**

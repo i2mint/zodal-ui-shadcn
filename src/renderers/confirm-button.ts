@@ -5,7 +5,7 @@
  * The ask is not a press that runs work, so it stays outside `usePress` (its feedback is the
  * label changing at once); only the confirmed action goes through `usePress`. The Confirm button
  * ignores clicks that arrive right after the ask ({@link ASK_GUARD_MS}), so a double-click cannot
- * ask and confirm in one gesture. Cancel has the focus while it asks, and the button has it again after. Escape
+ * ask and confirm in one gesture. Cancel has the focus when it asks, and the button has it again after. Escape
  * cancels, and is then taken: a sheet around it stays open.
  */
 
@@ -40,10 +40,19 @@ export function ConfirmButton({ label, confirmText, run, role, className = '', d
   label: string; confirmText?: string; run: () => unknown; role: string; className?: string; disabled?: boolean; describedBy?: string; now?: () => number;
 }) {
   const [asking, setAsking] = React.useState(false);
-  const hasAsked = React.useRef(false);
+  /** Whether a press here is why the buttons are drawn anew: only then the new one takes the focus. */
+  const isPressed = React.useRef(false);
+  React.useEffect(() => { isPressed.current = false; });
+  const ask = (to: boolean, takesFocus = true) => { isPressed.current = takesFocus; setAsking(to); };
+  /** Enter held down presses once: the button that comes in its place has the focus. */
+  const onHeld = (e: React.KeyboardEvent) => { if (e.repeat && e.key === 'Enter') e.preventDefault(); };
   const askedAt = React.useRef(0);
   const tap = useTap();
-  const confirmed = () => { if (now() - askedAt.current < ASK_GUARD_MS) return undefined; setAsking(false); return run(); };
+  const confirmed = () => {
+    if (now() - askedAt.current < ASK_GUARD_MS) return undefined;
+    const had = document.activeElement;
+    try { return run(); } finally { ask(false, document.activeElement === had); } // unless `run` has moved it
+  };
   if (disabled) {
     return h('button', { type: 'button', 'aria-disabled': true, 'data-role': role, 'aria-describedby': describedBy, style: tap, className: `min-h-9 rounded border px-3 text-sm opacity-50 ${className}`, onClick: (e: React.MouseEvent) => e.preventDefault() }, label);
   }
@@ -51,10 +60,10 @@ export function ConfirmButton({ label, confirmText, run, role, className = '', d
   if (!asking) {
     return h('button', {
       type: 'button', 'data-role': role, 'aria-describedby': describedBy, style: tap, className: `${PRESS_CLASS} min-h-9 rounded border px-3 text-sm hover:bg-muted ${className}`,
-      autoFocus: hasAsked.current, onClick: () => { askedAt.current = now(); hasAsked.current = true; setAsking(true); },
+      autoFocus: isPressed.current, onKeyDown: onHeld, onClick: () => { askedAt.current = now(); ask(true); },
     }, label);
   }
-  return h('span', { className: 'inline-flex items-center gap-1', onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); setAsking(false); } } },
+  return h('span', { className: 'inline-flex items-center gap-1', onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); ask(false); } } },
     h(PressButton, { label: confirmText, run: confirmed, role, className }),
-    h('button', { type: 'button', 'data-role': 'cancel', autoFocus: true, style: tap, className: `${PRESS_CLASS} min-h-9 rounded px-2 text-sm underline`, onClick: () => setAsking(false) }, 'Cancel'));
+    h('button', { type: 'button', 'data-role': 'cancel', autoFocus: isPressed.current, onKeyDown: onHeld, style: tap, className: `${PRESS_CLASS} min-h-9 rounded px-2 text-sm underline`, onClick: () => ask(false) }, 'Cancel'));
 }
