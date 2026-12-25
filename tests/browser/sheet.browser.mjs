@@ -289,7 +289,7 @@ try {
       await desk.waitForTimeout(60);
       await desk.keyboard.press('Escape');
       await desk.waitForTimeout(60);
-      seen.push(await desk.evaluate(() => [...document.querySelectorAll('[data-zodal-sheet] h2, :not([hidden]) > [role=listbox], dialog[open]')].map((el) => (el.tagName === 'H2' ? el.textContent : el.tagName === 'DIALOG' ? el.id : 'list')).join(' ')));
+      seen.push(await desk.evaluate(() => [...document.querySelectorAll('[data-zodal-sheet] h2, :not([hidden]) > [role=listbox], dialog[open], [data-role=cancel], :popover-open')].map((el) => (el.tagName === 'H2' ? el.textContent : el.dataset.role ? 'question' : el.id === 'popped' || el.tagName === 'DIALOG' ? el.id : 'list')).join(' ')));
       if (seen.at(-1) !== expected) break;
     }
     check(seen.join() === left.join(), `Escape, ${what}: left open, press by press: ${seen.map((s) => s || 'nothing').join(', ')}`);
@@ -302,6 +302,25 @@ try {
   await layers('a suggestion list in a sheet', async () => { await openSheet('outer'); await desk.locator('[data-zodal-tags] input').click(); await desk.keyboard.type('ro'); await desk.getByRole('option').waitFor(); }, ['outer', '']);
   await layers('a native dialog in a sheet', async () => { await openSheet('outer'); await desk.waitForTimeout(60); await showNative('native-in'); }, ['outer', '']);
   await layers('a native dialog over a sheet', async () => { await openSheet('outer'); await desk.waitForTimeout(60); await showNative('native-over'); }, ['outer', '']);
+  await layers('a question in a sheet', async () => { await openSheet('outer'); await desk.locator('[data-action=rm] button').click(); }, ['outer', '']);
+  await layers('a popover in a sheet, the focus on its button', async () => { await openSheet('outer'); await desk.locator('#pop').click(); }, ['outer', '']);
+  const refusal = () => { window.refuse_ = (e) => { if (e.key === 'Escape') e.preventDefault(); }; document.addEventListener('keydown', window.refuse_, true); };
+  await layers('a sheet over a dialog that refuses the key', async () => { await desk.evaluate(refusal); await openSheet('outer'); await desk.locator('[data-zodal-tags] input').click(); await desk.keyboard.type('ro'); await desk.getByRole('option').waitFor(); }, ['outer', '']);
+  await desk.evaluate(() => document.removeEventListener('keydown', window.refuse_, true));
+
+  // A sheet in the row that opens it: its clicks and keys are its own, and the page hears them.
+  await desk.evaluate(() => { window.clicks_ = 0; document.addEventListener('click', () => { window.clicks_++; }); });
+  const inRow = desk.getByRole('dialog', { name: 'in a row' });
+  await desk.locator('#row').focus();
+  await desk.keyboard.press('Enter');
+  await desk.locator('#in-row').click();
+  await desk.keyboard.type('a b');
+  const typed = await desk.locator('#in-row').inputValue();
+  await inRow.getByRole('button', { name: 'Close' }).focus();
+  await desk.keyboard.press('Enter');
+  await desk.waitForTimeout(60);
+  check(typed === 'a b' && (await inRow.count()) === 0 && (await desk.evaluate(() => window.clicks_)) === 2, `a sheet in the row that opens it: typed "${typed}", closed by Enter on Close, ${await desk.evaluate(() => window.clicks_)} clicks heard by the page`);
+
   await desk.evaluate(() => window.open_('side frame'));
   await desk.frameLocator('iframe').getByRole('dialog').waitFor();
   await desk.waitForTimeout(60);

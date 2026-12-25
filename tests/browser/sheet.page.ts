@@ -2,7 +2,7 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { FocusScope } from '@radix-ui/react-focus-scope';
-import { IconButton, MenuItem, RowMenu, Sheet, TagInput } from '../../src/index.js';
+import { IconButton, MenuItem, RowMenu, SelectionBar, Sheet, TagInput } from '../../src/index.js';
 
 const h = React.createElement;
 const lines = (n: number, of: string) => Array.from({ length: n }, (_, i) => h('p', { key: i, style: { margin: 0, height: 40 } }, `${of} ${i}`));
@@ -65,6 +65,8 @@ function Layers() {
   return h(React.Fragment, null,
     h(Own, { title: 'outer' },
       h(TagInput as any, { field: { value: tags, onChange: setTags, name: 'tags', onBlur() {} }, config: { name: 'tags', label: 'Tags', options: [{ label: 'rock', value: 'rock' }] }, context: { mode: 'form' } }),
+      h(SelectionBar as any, { count: 3, operations: [{ name: 'rm', label: 'Delete', confirmWithCount: true }], onRun() {} }),
+      h('button', { id: 'pop', popoverTarget: 'popped' } as any, 'Pop'), h('div', { id: 'popped', popover: 'auto' } as any, 'popped'),
       h('dialog', { id: 'native-in' }, h('input')), h(Own, { title: 'inner' })),
     h('dialog', { id: 'native-over' }, h('input')));
 }
@@ -76,4 +78,10 @@ function RadixMenu() {
     isMenu ? h(FocusScope, { trapped: true, role: 'menu' } as any, h('button', { id: 'filter', onClick: () => { setMenu(false); setOpen(true); } }, 'Filter')) : null,
     h(Sheet, { open: isOpen, title: 'from Radix', placement: 'side', onClose: () => setOpen(false) }, h('input')));
 }
-createRoot(document.getElementById('root')!).render(h(React.Fragment, null, h(Page), h(Host), h(Layers), h(RadixMenu)));
+/** A sheet in the row that opens it, which counts the keys that it takes for its own. */
+function Row() {
+  const [isOpen, setOpen] = React.useState(false);
+  const onKeyDown = (e: React.KeyboardEvent) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); setOpen(true); } };
+  return h('div', { id: 'row', tabIndex: 0, onClick: () => setOpen(true), onKeyDown }, 'row', h(Sheet, { open: isOpen, title: 'in a row', placement: 'side', onClose: () => setOpen(false) }, h('input', { id: 'in-row' })));
+}
+createRoot(document.getElementById('root')!).render(h(React.Fragment, null, h(Page), h(Host), h(Layers), h(RadixMenu), h(Row)));
